@@ -207,6 +207,27 @@ public class OrderRepository {
         );
     };
 
+    /**
+     * ПР-028: заказы для доски логистики. Все активные (их раскладывают по дням и
+     * в «Без даты») плюс выполненные заборы и доставки, у которых фактическая дата
+     * этапа попала в окно [from, to] — это архив прошедших дней. Раньше доска брала
+     * последние 200 заказов каждого статуса, и старые развозки пропадали из архива.
+     */
+    public List<Order> findForLogistics(java.time.LocalDate from, java.time.LocalDate to) {
+        return jdbc.query(
+                "SELECT o.*, c.address as client_address, c.phone as client_phone, c.source as client_source, " +
+                "c.source_note as client_source_note, " + LAST_CALLS + "drv.name AS assigned_driver_name, " +
+                "op.name AS assigned_operator_name FROM orders o LEFT JOIN clients c ON c.id = o.client_id " +
+                "LEFT JOIN employees drv ON drv.id = o.assigned_driver_id LEFT JOIN employees op ON op.id = o.assigned_operator_id " +
+                "WHERE o.status <> 'CANCELLED' AND (" +
+                "  o.status IN ('LEAD', 'CREATED', 'FOR_PICKUP', 'IN_PROGRESS', 'PARTIALLY_DONE', 'DONE')" +
+                "  OR o.actual_pickup_date BETWEEN :from AND :to" +
+                "  OR o.actual_delivery_date BETWEEN :from AND :to) " +
+                "ORDER BY o.id DESC",
+                new MapSqlParameterSource().addValue("from", from).addValue("to", to),
+                ROW_MAPPER);
+    }
+
     /** V59 (ПР-010): последний звонок по каждому этапу — подзапросы к журналу order_calls. */
     private static final String LAST_CALLS = "(SELECT oc.called_at FROM order_calls oc WHERE oc.order_id = o.id AND oc.leg = 'PICKUP' ORDER BY oc.called_at DESC LIMIT 1) AS last_pickup_call_at, (SELECT oc.called_by FROM order_calls oc WHERE oc.order_id = o.id AND oc.leg = 'PICKUP' ORDER BY oc.called_at DESC LIMIT 1) AS last_pickup_call_by, (SELECT oc.called_at FROM order_calls oc WHERE oc.order_id = o.id AND oc.leg = 'DELIVERY' ORDER BY oc.called_at DESC LIMIT 1) AS last_delivery_call_at, (SELECT oc.called_by FROM order_calls oc WHERE oc.order_id = o.id AND oc.leg = 'DELIVERY' ORDER BY oc.called_at DESC LIMIT 1) AS last_delivery_call_by, ";
 
@@ -365,6 +386,8 @@ public class OrderRepository {
                 case "created_at" -> "o.created_at";
                 case "status" -> "o.status";
                 case "client_name" -> "o.client_name";
+                // ПР-039: район доставки (как в карточке заказа; без района — в конце).
+                case "delivery_district" -> "NULLIF(o.delivery_district, '')";
                 default -> "o.id";
             };
             String dir = (sortDir != null && i < sortDir.size() && "asc".equalsIgnoreCase(sortDir.get(i))) ? "ASC" : "DESC";

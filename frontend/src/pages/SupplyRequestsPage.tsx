@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { todayIso } from '../utils/format'
 import { useSearchParams } from 'react-router-dom'
 import {
   getSupplyRequests, createSupplyRequest, updateSupplyRequest,
@@ -31,7 +32,7 @@ const COLUMNS: { key: ColumnKey; title: string; color: string }[] = [
   { key: 'RECEIVED',  title: 'Готово',   color: '#27ae60' },
 ]
 
-const today = () => new Date().toISOString().slice(0, 10)
+const today = () => todayIso()
 
 /** Текущий месяц (YYYY-MM) по локальному времени, а не по UTC —
  *  иначе в последний день месяца фильтр по умолчанию уезжал на следующий. */

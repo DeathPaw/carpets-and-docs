@@ -55,6 +55,8 @@ public class SecurityConfig {
             // читают все (они нужны в заказах), а меняют только админы.
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/worker/**").permitAll()
+                // ПР-030: названия каналов и поводов — не секрет, фронт грузит их до входа.
+                .requestMatchers(HttpMethod.GET, "/api/lookups").permitAll()
                 // ПР-016: отчёты и зарплата — супервизору или по галочкам у пользователя.
                 .requestMatchers("/api/reports/**").hasAnyAuthority("ROLE_SUPERVISOR", "PERM_REPORTS")
                 .requestMatchers(HttpMethod.GET, "/api/payroll/**")
@@ -80,7 +82,7 @@ public class SecurityConfig {
                         "/api/districts/**", "/api/employees/**", "/api/employee-roles/**",
                         "/api/item-types/**", "/api/price-modifiers/**", "/api/skus/**",
                         "/api/sku-groups/**", "/api/update-banners/**", "/api/company-settings/**",
-                        "/api/contracts/**", "/api/feedback/**")
+                        "/api/contracts/**", "/api/feedback/**", "/api/lookups/**")
                     .hasAnyRole("SUPERVISOR", "ADMIN")
                 // Остальные изменения — всем, кроме роли «только просмотр».
                 .requestMatchers("/api/**").hasAnyRole("SUPERVISOR", "ADMIN", "OPERATOR")

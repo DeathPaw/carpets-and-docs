@@ -23,7 +23,7 @@ import {
   CLIENT_SOURCE_LABELS,
   ORDER_REASON_LABELS,
 } from '../constants/statuses'
-import { formatOrderNumber } from '../utils/format'
+import { formatOrderNumber, todayIso } from '../utils/format'
 
 function StatusBadge({ status }: { status: string }) {
   // STATUS_LABELS типизирован Record<OrderStatus, string>; даже если status из API
@@ -381,7 +381,7 @@ export default function OrdersPage() {
     }
     XLSX.utils.book_append_sheet(wb, wsItems, '\u041F\u043E\u0437\u0438\u0446\u0438\u0438')
 
-    XLSX.writeFile(wb, `orders_${new Date().toISOString().slice(0, 10)}.xlsx`)
+    XLSX.writeFile(wb, `orders_${todayIso()}.xlsx`)
     showToast(`\u0412\u044B\u0433\u0440\u0443\u0436\u0435\u043D\u043E: \u0437\u0430\u043A\u0430\u0437\u043E\u0432 ${all.length}, \u043F\u043E\u0437\u0438\u0446\u0438\u0439 ${allItems.length}`, 'success')
     } catch (e: unknown) {
       showToast((e as any)?.response?.data?.message || '\u041E\u0448\u0438\u0431\u043A\u0430 \u044D\u043A\u0441\u043F\u043E\u0440\u0442\u0430', 'error')
@@ -682,13 +682,17 @@ export default function OrdersPage() {
                 </th>
                 <th>Оплачен</th>
                 <th>Гарантийный</th>
+                {/* ПР-039: район доставки — по нему операторы раскладывают заказы. */}
+                <th onClick={e => toggleSort('delivery_district', sortMode(e))} style={{ cursor: 'pointer' }}>
+                  Район доставки{sortIndicator('delivery_district')}
+                </th>
                 {/* ПР-014: источник клиента — чтобы за день сразу видеть, откуда пришли заказы. */}
                 <th>Источник</th>
               </tr>
             </thead>
             <tbody>
               {orders.length === 0 ? (
-                <tr><td colSpan={7} className="empty">Заказы не найдены</td></tr>
+                <tr><td colSpan={8} className="empty">Заказы не найдены</td></tr>
               ) : orders.map(o => (
                 <tr key={o.id} style={{ cursor: 'pointer' }} onClick={() => navigate(`/orders/${o.id}`)}>
                   <td>{formatOrderNumber(o.id, o.created_at)}{o.legacy_id ? ` (${o.legacy_id})` : ''}</td>
@@ -697,6 +701,7 @@ export default function OrdersPage() {
                   <td>{Number(o.total_amount).toFixed(2)} &#8381;</td>
                   <td>{o.paid ? ((o.payment_type ? PAYMENT_LABELS[o.payment_type] : '') ?? 'Да') : '—'}</td>
                   <td>{o.is_warranty ? 'Да' : '—'}</td>
+                  <td>{o.delivery_district || o.pickup_district || '—'}</td>
                   <td>{o.client_source
                     ? (o.client_source === 'OTHER' && o.client_source_note ? o.client_source_note : CLIENT_SOURCE_LABELS[o.client_source])
                     : '—'}</td>

@@ -21,9 +21,11 @@ import java.util.Map;
 public class ReportController {
 
     private final ReportRepository repository;
+    private final ru.carpet.service.PayrollService payrollService;
 
-    public ReportController(ReportRepository repository) {
+    public ReportController(ReportRepository repository, ru.carpet.service.PayrollService payrollService) {
         this.repository = repository;
+        this.payrollService = payrollService;
     }
 
     @GetMapping("/works")
@@ -44,6 +46,8 @@ public class ReportController {
                 clientKind, clientId, contractMode, contractKind, contractId, statuses);
         List<Map<String, Object>> rows = repository.works(filters);
         List<Map<String, Object>> costs = repository.costs(from, to);
+        // ПР-026: ФОТ по отмеченным сменам виден сразу, без ручного пересчёта.
+        payrollService.refreshOpenMonths(from, to);
         List<Map<String, Object>> payroll = repository.payroll(from, to);
 
         BigDecimal area = sum(rows, "area");

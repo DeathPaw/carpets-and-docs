@@ -512,14 +512,14 @@ select:disabled { background-color: var(--c-bg-hover); color: var(--c-text-muted
 }
 
 /* Сетка дней недели в Логистике: 7 одинаковых колонок, зазор между ними.
-   На узких экранах (< 1100px) переходит в стек — колонка под колонкой. */
+   На телефонной ширине (< 760px) переходит в стек — колонка под колонкой. */
 .logistics-week-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
   align-items: start;
 }
-@media (max-width: 1100px) {
+@media (max-width: 760px) {
   .logistics-week-grid {
     grid-template-columns: 1fr;
   }
@@ -546,9 +546,44 @@ select:disabled { background-color: var(--c-bg-hover); color: var(--c-text-muted
   overflow-y: auto;
   transition: flex-basis 0.2s ease;
 }
-@media (max-width: 1100px) {
+@media (max-width: 760px) {
   .logistics-layout { flex-direction: column; }
   .logistics-aside { position: static; flex: 1 1 auto; max-height: none; }
+}
+
+/* ПР-020: масштаб браузера 125–200 % — это то же окно, только «уже» и «ниже»
+   в CSS-пикселях. Раньше на 1100px неделя рассыпалась в стек, сводка уезжала
+   вниз, а фильтры росли вместе с масштабом и съедали область развозок.
+   Теперь элементы управления сжимаются и перестраиваются, а рабочей области
+   достаётся максимум места. */
+@media (max-width: 1400px), (max-height: 820px) {
+  .logistics-sticky-filters { padding: 6px 0 4px; margin-bottom: 4px; gap: 8px; }
+  .logistics-sticky-filters { --control-h: 30px; }
+  .logistics-sticky-filters .form-group { min-width: 0; }
+  /* Подпись встаёт слева от поля, а не над ним — минус строка высоты. */
+  .logistics-sticky-filters .form-group { display: flex; align-items: center; gap: 6px; }
+  .logistics-sticky-filters .form-group > label { margin: 0; white-space: nowrap; }
+  .logistics-sticky-filters .btn-secondary,
+  .logistics-sticky-filters .btn-success { padding: 0 10px; height: var(--control-h); }
+  .logistics-sticky-filters .segmented > button { padding: 0 8px; }
+  .logistics-layout { gap: 10px; }
+  .logistics-aside { flex-basis: 200px; }
+  .logistics-week-grid { gap: 4px; }
+}
+/* Неделя остаётся неделей: семь колонок с прокруткой вбок вместо стека
+   (сравнить дни и перетащить карточку можно только видя их рядом). */
+@media (max-width: 1100px) and (min-width: 761px) {
+  .logistics-week-grid {
+    grid-template-columns: repeat(7, minmax(150px, 1fr));
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+}
+/* Совсем низкое окно (масштаб 175 %+ на ноутбуке): фильтры не прилипают —
+   иначе под ними остаётся пара строк списка. */
+@media (max-height: 640px) {
+  .logistics-sticky-filters { position: static; box-shadow: none; }
+  .logistics-sticky-filters .form-group > label { display: none; }
 }
 
 /* Круговая диаграмма Recharts: при наведении сектор слегка увеличивается и подсвечивается. */
@@ -832,4 +867,24 @@ select:disabled { background-color: var(--c-bg-hover); color: var(--c-text-muted
 @media (max-width: 900px) {
   .notif-bell { left: auto; right: 70px; }
   .notif-bell-panel { left: auto; right: 0; }
+}
+
+/* ПР-020: тот же подход для остальных разделов — при увеличенном масштабе
+   (узкое или низкое окно в CSS-пикселях) шапки и фильтры компактнее,
+   а списку и таблицам остаётся больше строк. */
+@media (max-width: 1280px), (max-height: 760px) {
+  :root { --control-h: 30px; }
+  .page-sticky-head { padding: 6px 0 4px; margin-bottom: 4px; }
+  .page-head-extra { margin-top: 6px; }
+  .filters { gap: 8px; margin-bottom: 10px; }
+}
+/* Фильтры шапки центруются абсолютно (PageFilterBar). В узком окне центр
+   наезжал на заголовок — здесь они встают в общий поток за ним и переносятся. */
+@media (max-width: 1280px) {
+  .page-sticky-head > div:first-child { flex-wrap: wrap; row-gap: 6px; }
+  .page-sticky-head .page-filters {
+    position: static !important;
+    transform: none !important;
+    flex-wrap: wrap;
+  }
 }

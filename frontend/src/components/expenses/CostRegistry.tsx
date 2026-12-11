@@ -140,6 +140,17 @@ export default function CostRegistry({ kind, categories }: Props) {
                     <td style={{ whiteSpace: 'nowrap' }}>{new Date(e.entry_date).toLocaleDateString('ru')}</td>
                     <td>
                       {e.title}
+                      {/* ПР-040: полученная закупка — одна запись на оба раздела. */}
+                      {e.source === 'SUPPLY' && (
+                        <span className="badge" style={{ marginLeft: 6, background: '#eaf4fd', color: '#1f618d' }}
+                              title="Полученная закупка: сумма и дата правятся в разделе «Закупки»">из закупок</span>
+                      )}
+                      {e.possible_duplicate_supply_id != null && (
+                        <span className="badge" style={{ marginLeft: 6, background: '#fdf2e9', color: '#a04000' }}
+                              title={`Такая же сумма в том же месяце уже есть в полученной закупке №${e.possible_duplicate_supply_id} — проверьте, не учтено ли дважды`}>
+                          возможный дубль закупки
+                        </span>
+                      )}
                       {e.comment && (
                         <div style={{ color: 'var(--c-text-secondary)', fontSize: 'var(--font-sm)' }}>{e.comment}</div>
                       )}
@@ -153,17 +164,22 @@ export default function CostRegistry({ kind, categories }: Props) {
                     <td>
                       <button
                         className="btn-secondary btn-sm"
+                        disabled={e.source === 'SUPPLY'}
                         onClick={() => setAllocFor(e)}
-                        title="Изменить способ учёта в себестоимости"
+                        title={e.source === 'SUPPLY' ? 'Закупка учитывается в месяце получения' : 'Изменить способ учёта в себестоимости'}
                       >
                         {allocationText(e)}
                       </button>
                     </td>
                     <td>
-                      <div className="actions">
-                        <button className="btn-secondary btn-sm" title="Изменить" onClick={() => setEditing(e)}>✏️</button>
-                        <button className="btn-danger btn-sm" title="Удалить" onClick={() => remove(e)}>✕</button>
-                      </div>
+                      {e.source === 'SUPPLY' ? (
+                        <span style={{ color: 'var(--c-text-secondary)', fontSize: 'var(--font-sm)' }}>в «Закупках»</span>
+                      ) : (
+                        <div className="actions">
+                          <button className="btn-secondary btn-sm" title="Изменить" onClick={() => setEditing(e)}>✏️</button>
+                          <button className="btn-danger btn-sm" title="Удалить" onClick={() => remove(e)}>✕</button>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}

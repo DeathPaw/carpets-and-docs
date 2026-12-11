@@ -36,5 +36,10 @@ public record CostEntry(
         String createdBy,
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
-        int filesCount
+        int filesCount,
+        /** V68 (ПР-040): ENTRY — запись затрат, SUPPLY — полученная закупка (правится в «Закупках»). */
+        String source,
+        Long supplyRequestId,
+        /** V68: вероятный дубль — полученная закупка того же месяца с той же суммой. */
+        Long possibleDuplicateSupplyId
 ) {}

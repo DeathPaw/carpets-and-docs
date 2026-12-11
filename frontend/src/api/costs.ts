@@ -31,6 +31,11 @@ export interface CostEntry {
   created_at: string
   updated_at: string
   files_count: number
+  /** V68 (ПР-040): ENTRY — запись затрат, SUPPLY — полученная закупка из «Закупок». */
+  source?: 'ENTRY' | 'SUPPLY'
+  supply_request_id?: number | null
+  /** V68: вероятный дубль — полученная закупка того же месяца с той же суммой. */
+  possible_duplicate_supply_id?: number | null
 }
 
 export interface CostEntryFilters {

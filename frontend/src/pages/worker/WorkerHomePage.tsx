@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { prepareImage } from '../../utils/compressImage'
 import { useNavigate } from 'react-router-dom'
 import {
     myServices, myRoute, changeServiceStatus, updateItemDimensions, updateItemDescription, uploadItemPhoto,
@@ -663,16 +664,16 @@ function PhotoModal({ title, onClose, onSubmit, skippable = true }: {
     const [data, setData] = useState<string | null>(null)
     const [preview, setPreview] = useState<string | null>(null)
 
-    const onFile = (f: File) => {
-        const reader = new FileReader()
-        reader.onload = e => {
-            const dataUrl = e.target?.result as string
-            setPreview(dataUrl)
-            // Убираем префикс `data:image/...;base64,` — бэк ожидает чистый base64.
-            const i = dataUrl.indexOf(',')
-            setData(i >= 0 ? dataUrl.slice(i + 1) : dataUrl)
+    // ПР-024/025: снимок камеры (3–8 МБ) уменьшается до отправки — иначе
+    // загрузка висела, а тяжёлое фото «после» могло не дойти вовсе.
+    const onFile = async (f: File) => {
+        try {
+            const img = await prepareImage(f)
+            setPreview(img.dataUrl)
+            setData(img.base64)
+        } catch {
+            alert('Не удалось прочитать фото — попробуйте снять ещё раз.')
         }
-        reader.readAsDataURL(f)
     }
 
     return (

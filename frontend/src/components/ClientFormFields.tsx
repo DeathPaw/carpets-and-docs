@@ -1,9 +1,10 @@
 import { useState } from 'react'
+import { activeEntries } from '../utils/lookups'
 import PhoneInput, { isValidPhone } from './PhoneInput'
 import AddressInput, { type AddressResolved } from './AddressInput'
 import DistrictSelect from './DistrictSelect'
 import { isValidInn } from '../utils/inn'
-import { CLIENT_SOURCE_LABELS, RESTART_STATUS_LABELS, GENDER_LABELS } from '../constants/statuses'
+import { RESTART_STATUS_LABELS, GENDER_LABELS } from '../constants/statuses'
 
 /**
  * Состояние формы клиента — общая структура для модалки в ClientsPage и
@@ -281,7 +282,7 @@ export default function ClientFormFields({ value, onChange, phoneExtra, onPhoneV
           <label>Источник обращения</label>
           <select value={v.source} onChange={e => set({ source: e.target.value })}>
             <option value="">— не указан —</option>
-            {Object.entries(CLIENT_SOURCE_LABELS).map(([code, label]) => (
+            {activeEntries('CLIENT_SOURCE', v.source).map(([code, label]) => (
               <option key={code} value={code}>{label}</option>
             ))}
           </select>

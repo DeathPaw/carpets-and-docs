@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { todayIso } from '../utils/format'
+import client from '../api/client'
+import { loadLookups, type LookupValue } from '../utils/lookups'
 import { MODIFIER_KIND_LABELS, type ModifierKind, modifierText, isDiscount } from '../utils/modifiers'
 import {
   getItemTypes, createItemType, updateItemType, deleteItemType,
@@ -110,6 +113,8 @@ export default function ReferencesPage() {
       <DeliverySlotsCard slots={slots} reload={load} setConfirm={setConfirmAction} showToast={showToast} />
       <DistrictsCard districts={districts} reload={load} setConfirm={setConfirmAction} showToast={showToast} />
       <CancellationReasonsCard reasons={cancelReasons} reload={load} setConfirm={setConfirmAction} showToast={showToast} />
+      <LookupsCard kind="CLIENT_SOURCE" title="Каналы привлечения" showToast={showToast} />
+      <LookupsCard kind="ORDER_REASON" title="Поводы обращения" showToast={showToast} />
       <CompanySettingsCard showToast={showToast} />
       <InvoiceBlocksCard showToast={showToast} />
       <UpdateBannersCard banners={banners} reload={load} setConfirm={setConfirmAction} showToast={showToast} />
@@ -1352,7 +1357,7 @@ function UpdateBannersCard({ banners, reload, setConfirm, showToast }: CardProps
   const [editing, setEditing] = useState(false)
   const [err, setErr] = useState('')
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayIso()
 
   /** Виден ли баннер оператору прямо сейчас — по датам и флагу активности. */
   const isLive = (b: UpdateBanner) =>
@@ -1781,6 +1786,70 @@ function InvoiceBlocksCard({ showToast }: {
         <button className="btn-primary" disabled={!dirty || saving} onClick={() => void save()}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
         <button className="btn-secondary" disabled={!settings} onClick={() => preview('acceptance')}>🖨 Пробная: приём</button>
         <button className="btn-secondary" disabled={!settings} onClick={() => preview('issue')}>🖨 Пробная: выдача</button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * ПР-030: каналы привлечения и поводы обращения — добавить, переименовать,
+ * выключить. Код значения не меняется, поэтому уже созданные клиенты, заказы
+ * и отчёты остаются верными; выключенное не предлагается в формах.
+ */
+function LookupsCard({ kind, title, showToast }: {
+  kind: LookupValue['kind']
+  title: string
+  showToast: (msg: string, kind?: 'success' | 'error' | 'warning') => void
+}) {
+  const [values, setValues] = useState<LookupValue[]>([])
+  const [newName, setNewName] = useState('')
+  const load = async () => {
+    try { setValues((await loadLookups()).filter(v => v.kind === kind)) }
+    catch { showToast('Не удалось загрузить справочник', 'error') }
+  }
+  useEffect(() => { void load() }, [kind])
+
+  const save = async (v: LookupValue, patch: Partial<LookupValue>) => {
+    try {
+      await client.put(`/api/lookups/${v.id}`, { ...v, ...patch })
+      await load()
+    } catch (e: unknown) { showToast((e as any)?.response?.data?.message || 'Ошибка сохранения', 'error') }
+  }
+  const add = async () => {
+    if (!newName.trim()) return
+    try {
+      await client.post('/api/lookups', { kind, name: newName.trim() })
+      setNewName(''); await load()
+    } catch (e: unknown) { showToast((e as any)?.response?.data?.message || 'Ошибка добавления', 'error') }
+  }
+
+  return (
+    <div className="card" style={{ marginBottom: 16 }}>
+      <h2 style={{ marginTop: 0 }}>{title}</h2>
+      <table>
+        <thead><tr><th>Название</th><th style={{ width: 120 }}>Включено</th><th style={{ width: 90 }}></th></tr></thead>
+        <tbody>
+          {values.map(v => (
+            <tr key={v.id} style={{ opacity: v.is_active ? 1 : 0.5 }}>
+              <td>{v.name}</td>
+              <td>
+                <input type="checkbox" style={{ width: 'auto' }} checked={v.is_active}
+                       onChange={e => void save(v, { is_active: e.target.checked })} />
+              </td>
+              <td>
+                <button className="btn-secondary btn-sm" title="Переименовать" onClick={() => {
+                  const name = prompt('Новое название:', v.name)?.trim()
+                  if (name && name !== v.name) void save(v, { name })
+                }}>✏️</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+        <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Новое значение" style={{ flex: '1 1 200px' }}
+               onKeyDown={e => { if (e.key === 'Enter') void add() }} />
+        <button className="btn-primary" onClick={() => void add()}>+ Добавить</button>
       </div>
     </div>
   )

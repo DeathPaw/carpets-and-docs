@@ -137,6 +137,8 @@ export default function ReportsPage() {
       r.client_kind === 'LEGAL_ENTITY' ? 'Юрлицо' : 'Частный',
       r.created_on,
       r.completed_on || '',
+      r.pickup_on || '',
+      r.delivery_on || '',
       statusLabel(r),
       HANDOVER_LABELS[r.handover] || r.handover,
       Number(r.area),
@@ -146,7 +148,7 @@ export default function ReportsPage() {
       r.contract_id ? (r.counted_in_contract ? 'да' : 'нет') : '',
     ])
     const ws = XLSX.utils.aoa_to_sheet([[
-      'Вид работы', 'Номер', 'Клиент', 'Тип клиента', 'Оформлен', 'Выполнен', 'Статус',
+      'Вид работы', 'Номер', 'Клиент', 'Тип клиента', 'Оформлен', 'Выполнен', 'Забор', 'Доставка', 'Статус',
       'Способ передачи', 'Площадь, м²', 'Стоимость, ₽', 'Контракт', 'Вид контракта', 'Зачтено в контракт',
     ], ...workRows])
     ws['!cols'] = [
@@ -242,6 +244,8 @@ export default function ReportsPage() {
             <select value={filters.dateBasis} onChange={e => set({ dateBasis: e.target.value as ReportFilters['dateBasis'] })}>
               <option value="CREATED">Дата оформления</option>
               <option value="COMPLETED">Дата выполнения</option>
+              <option value="PICKUP">Дата забора (факт)</option>
+              <option value="DELIVERY">Дата доставки (факт)</option>
             </select>
           </label>
           <label>Тип работы
@@ -369,7 +373,7 @@ export default function ReportsPage() {
             <table>
               <thead>
                 <tr>
-                  <th>Работа</th><th>Клиент</th><th>Тип</th><th>Оформлен</th><th>Выполнен</th>
+                  <th>Работа</th><th>Клиент</th><th>Тип</th><th>Оформлен</th><th>Выполнен</th><th>Забор</th><th>Доставка</th>
                   <th>Статус</th><th>Передача</th><th>м²</th><th>Стоимость</th><th>Контракт</th>
                 </tr>
               </thead>
@@ -385,6 +389,8 @@ export default function ReportsPage() {
                     <td>{r.client_kind === 'LEGAL_ENTITY' ? 'Юрлицо' : 'Частный'}</td>
                     <td>{r.created_on}</td>
                     <td>{r.completed_on || '—'}</td>
+                    <td>{r.pickup_on || '—'}</td>
+                    <td>{r.delivery_on || '—'}</td>
                     <td>{statusLabel(r)}</td>
                     <td>{HANDOVER_LABELS[r.handover] || r.handover}</td>
                     <td>{Number(r.area).toLocaleString('ru')}</td>
@@ -397,11 +403,11 @@ export default function ReportsPage() {
                   </tr>
                 ))}
                 {data.rows.length === 0 && (
-                  <tr><td colSpan={10} style={{ color: '#7f8c8d' }}>Работ по фильтрам нет</td></tr>
+                  <tr><td colSpan={12} style={{ color: '#7f8c8d' }}>Работ по фильтрам нет</td></tr>
                 )}
                 {data.rows.length > visibleRows && (
                   <tr>
-                    <td colSpan={10} style={{ color: '#7f8c8d' }}>
+                    <td colSpan={12} style={{ color: '#7f8c8d' }}>
                       Показаны первые {visibleRows} из {data.rows.length}.{' '}
                       <button
                         className="btn-secondary"

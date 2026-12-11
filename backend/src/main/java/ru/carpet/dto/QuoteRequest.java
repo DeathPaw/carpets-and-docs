@@ -12,7 +12,9 @@ import java.util.List;
  * @param items       изделия расчёта; порядок сохраняется в ответе
  * @param modifierIds скидки и надбавки из справочника модификаторов
  */
-public record QuoteRequest(List<Item> items, List<Long> modifierIds) {
+public record QuoteRequest(List<Item> items, List<Long> modifierIds,
+                           /** ПР-029: координаты адреса — для расчёта доставки по зоне. */
+                           java.math.BigDecimal lat, java.math.BigDecimal lon) {
 
     /**
      * Одно изделие.

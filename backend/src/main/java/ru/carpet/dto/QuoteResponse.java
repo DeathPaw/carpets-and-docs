@@ -27,7 +27,9 @@ public record QuoteResponse(
         BigDecimal roundingAmount,
         BigDecimal totalAmount,
         BigDecimal freeThreshold,
-        List<String> warnings) {
+        List<String> warnings,
+        /** ПР-029: зона адреса; null — адрес не указан или вне зон. */
+        ru.carpet.service.DeliveryZoneService.ZoneInfo zone) {
 
     public record ItemResult(Long itemTypeId, String itemTypeName, BigDecimal area,
                              List<Line> services, BigDecimal price) {}

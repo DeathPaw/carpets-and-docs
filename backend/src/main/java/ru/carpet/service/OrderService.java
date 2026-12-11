@@ -524,6 +524,7 @@ public class OrderService {
             repository.updateStatus(orderId, newStatus);
         }
         historyRepository.save(orderId, oldStatus, newStatus);
+        syncDriverPoints(orderId);
         auditLogService.log("ORDER", orderId, "STATUS_CHANGE",
                 "Статус заказа #" + orderId + " изменён: " + oldStatus + " → " + newStatus
                         + (newStatus == OrderStatus.CANCELLED ? " (причина: " + reasonTrimmed + ")" : ""));
@@ -600,6 +601,7 @@ public class OrderService {
                     + ")";
         }
         historyRepository.saveRollback(orderId, current, previous);
+        syncDriverPoints(orderId);
         auditLogService.log("ORDER", orderId, "STATUS_ROLLBACK",
                 "Откат статуса заказа #" + orderId + ": " + current + " → " + previous
                         + " (причина: " + trimmed + ")" + paymentNote);
@@ -663,6 +665,7 @@ public class OrderService {
         if (newStatus != null && newStatus != order.status()) {
             repository.updateStatus(orderId, newStatus);
             historyRepository.save(orderId, order.status(), newStatus);
+            syncDriverPoints(orderId);
             auditLogService.log("ORDER", orderId, "STATUS_CHANGE",
                     "Автоматическая смена статуса заказа #" + orderId + ": " + order.status() + " → " + newStatus);
             // Уведомление: автоматическая смена статуса (рабочий завершил услугу и т.п.)
@@ -773,6 +776,7 @@ public class OrderService {
             if (order.status().ordinal() >= targetStatus.ordinal()) return;
             repository.updateStatus(item.orderId(), targetStatus);
             historyRepository.save(item.orderId(), order.status(), targetStatus);
+            syncDriverPoints(item.orderId());
             auditLogService.log("ORDER", item.orderId(), "LIFECYCLE_TRIGGER",
                     "SKU «" + sku.name() + "» завершена → заказ #" + item.orderId() + " → " + targetStatus);
         } catch (Exception ignored) {}
@@ -824,6 +828,7 @@ public class OrderService {
         // После оплаты заказ переходит в финальный статус — изменения и отмена больше невозможны.
         repository.updateStatus(orderId, OrderStatus.COMPLETED);
         historyRepository.save(orderId, OrderStatus.DELIVERED, OrderStatus.COMPLETED);
+        syncDriverPoints(orderId);
         auditLogService.log("PAYMENT", orderId, "CREATE",
                 "Оплата заказа #" + orderId + " (" + paymentType + ") — переведён в COMPLETED");
         return repository.findById(orderId).orElseThrow();
@@ -1083,6 +1088,17 @@ public class OrderService {
      * клиентов накануне и отмечает, кто подтвердил. Подпись оператора храним —
      * с клиентами работают несколько человек, и важно, кто именно звонил.
      */
+    /** ПР-022: точки водителя зависят от статуса заказа — пересинхронизировать после смены статуса. */
+    public void syncDriverPoints(Long orderId) {
+        try { payrollService.syncOrderPoints(orderId); } catch (Exception ignored) { /* зарплата не должна ломать заказ */ }
+    }
+
+    /** ПР-028: заказы для доски логистики (активные + архив выполненных этапов за окно дат). */
+    public List<Order> findForLogistics(java.time.LocalDate from, java.time.LocalDate to) {
+        if (from == null || to == null || to.isBefore(from)) throw new BusinessRuleException("Неверный период логистики.");
+        return repository.findForLogistics(from, to);
+    }
+
     /** ПР-010: журнал звонков заказа, новые сверху. */
     public List<java.util.Map<String, Object>> calls(Long orderId) {
         findById(orderId);

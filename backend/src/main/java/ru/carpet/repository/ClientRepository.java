@@ -162,6 +162,14 @@ public class ClientRepository {
                 .addValue("id", id));
     }
 
+    /** ПР-033: client_id → номер последнего неотменённого заказа. */
+    public Map<Long, Long> lastOrderIds() {
+        Map<Long, Long> out = new java.util.HashMap<>();
+        jdbc.query("SELECT client_id, MAX(id) AS last_id FROM orders WHERE client_id IS NOT NULL AND status <> 'CANCELLED' GROUP BY client_id",
+                rs -> { out.put(rs.getLong("client_id"), rs.getLong("last_id")); });
+        return out;
+    }
+
     /** ПР-001: только источник привлечения, остальные поля клиента не трогаем. */
     public void updateSource(Long id, String source, String sourceNote) {
         jdbc.update("""

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { todayIso } from '../../utils/format'
+import { activeEntries } from '../../utils/lookups'
 import * as XLSX from 'xlsx'
 import {
   getClientAnalytics,
@@ -92,7 +94,7 @@ export default function ClientAnalyticsPanel({ districtNames }: { districtNames:
     }
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Клиенты')
-    const stamp = new Date().toISOString().slice(0, 10)
+    const stamp = todayIso()
     XLSX.writeFile(wb, `Клиенты_${stamp}.xlsx`)
     setShowExport(false)
   }
@@ -132,7 +134,7 @@ export default function ClientAnalyticsPanel({ districtNames }: { districtNames:
           <label>Источник</label>
           <select value={filters.source ?? ''} onChange={e => set({ source: e.target.value || undefined })}>
             <option value="">Все</option>
-            {Object.entries(CLIENT_SOURCE_LABELS).map(([code, label]) => (
+            {activeEntries('CLIENT_SOURCE').map(([code, label]) => (
               <option key={code} value={code}>{label}</option>
             ))}
           </select>

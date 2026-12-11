@@ -252,6 +252,17 @@ public class PayrollRepository {
                 .addValue("order", orderId).addValue("leg", leg).addValue("by", createdBy));
     }
 
+    /** ПР-022: автосмены «точки водителя» за месяц, на день которых нет ни одной точки. */
+    public void deleteDriverShiftsWithoutPoints(String yearMonth) {
+        jdbc.update("""
+            DELETE FROM work_shifts w
+             WHERE w.source = 'AUTO' AND w.reason = 'точки водителя'
+               AND to_char(w.shift_date, 'YYYY-MM') = :ym
+               AND NOT EXISTS (SELECT 1 FROM driver_points p
+                                WHERE p.employee_id = w.employee_id AND p.point_date = w.shift_date)
+        """, Map.of("ym", yearMonth));
+    }
+
     /** Точка исчезла (сняли дату или водителя) — убираем, чтобы не платить за неё. */
     public void deleteDriverPoint(Long orderId, String leg) {
         jdbc.update("DELETE FROM driver_points WHERE order_id = :order AND leg = :leg",
@@ -261,8 +272,16 @@ public class PayrollRepository {
     /** Данные заказа, из которых получаются точки водителя. */
     public Optional<Map<String, Object>> orderLegs(Long orderId) {
         return jdbc.queryForList("""
-            SELECT id, assigned_driver_id, actual_pickup_date, actual_delivery_date, status
-              FROM orders WHERE id = :id
+            SELECT o.id, o.assigned_driver_id, o.actual_pickup_date, o.actual_delivery_date, o.status,
+                   -- ПР-022: этап засчитывается водителю только по факту выполнения.
+                   (o.status NOT IN ('LEAD', 'CREATED', 'FOR_PICKUP', 'CANCELLED')
+                    OR EXISTS (SELECT 1 FROM order_items oi
+                                 JOIN order_item_services ois ON ois.order_item_id = oi.id
+                                 JOIN skus s ON s.id = ois.sku_id
+                                WHERE oi.order_id = o.id AND ois.status = 'DONE'
+                                  AND s.triggers_order_status = 'IN_PROGRESS')) AS pickup_done,
+                   o.status IN ('DELIVERED', 'PARTIALLY_DELIVERED', 'COMPLETED') AS delivery_done
+              FROM orders o WHERE o.id = :id
         """, Map.of("id", orderId)).stream().findFirst();
     }
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import AddressInput from '../components/AddressInput'
 import { useNavigate } from 'react-router-dom'
 import { getItemTypes, getPriceModifiers } from '../api/references'
 import { getSkus } from '../api/sku'
@@ -175,7 +176,10 @@ export default function CalculatorPage() {
   })), [rows])
 
   /** Что сейчас на экране. Ответ расчёта верен, только если посчитан для этого ключа. */
-  const quoteKey = useMemo(() => JSON.stringify([input, modifierIds]), [input, modifierIds])
+  // ПР-029: адрес доставки — по нему зона и стоимость забора/доставки.
+  const [address, setAddress] = useState('')
+  const [coords, setCoords] = useState<{ lat: number; lon: number } | null>(null)
+  const quoteKey = useMemo(() => JSON.stringify([input, modifierIds, coords]), [input, modifierIds, coords])
   const [quotedKey, setQuotedKey] = useState('')
 
   // Пересчёт с задержкой: пока оператор набирает «2,35», бэк не дёргаем на каждую цифру.
@@ -184,14 +188,14 @@ export default function CalculatorPage() {
     const seq = ++quoteSeq.current
     const key = quoteKey
     const timer = window.setTimeout(() => {
-      quoteOrder(input, modifierIds)
+      quoteOrder(input, modifierIds, coords)
         .then(q => { if (seq === quoteSeq.current) { setQuote(q); setQuotedKey(key); setQuoteError('') } })
         .catch((e: unknown) => {
           if (seq === quoteSeq.current) setQuoteError((e as any)?.response?.data?.message || 'Не удалось посчитать')
         })
     }, 250)
     return () => window.clearTimeout(timer)
-  }, [input, modifierIds, quoteKey])
+  }, [input, modifierIds, quoteKey, coords])
 
   /**
    * Ответ относится к строкам на экране. Пока новый не пришёл (~0,3 с после ввода),
@@ -461,6 +465,26 @@ export default function CalculatorPage() {
 
         <aside className="card calc-total">
           <h2>Итог расчёта</h2>
+          {/* ПР-029: доставка по зоне считается до создания заказа. */}
+          <div className="form-group" style={{ marginBottom: 8 }}>
+            <label>Адрес для доставки</label>
+            <AddressInput
+              value={address}
+              onChange={v => { setAddress(v); if (!v.trim()) setCoords(null) }}
+              onResolved={r => setCoords(r.lat != null && r.lon != null ? { lat: r.lat, lon: r.lon } : null)}
+              placeholder="Улица, дом — для расчёта доставки"
+            />
+            {quote?.zone ? (
+              <div className="calc-note is-ok">
+                Зона {quote.zone.zone} · {quote.zone.name} · полный цикл {quote.zone.exact_price ? '' : 'от '}{money(Number(quote.zone.full_cycle))}
+                {!quote.zone.exact_price && <b> — дальняя зона, стоимость уточнить</b>}
+              </div>
+            ) : coords ? (
+              <div className="calc-note">Адрес вне зон доставки — стоимость уточнить; в расчёте базовая цена.</div>
+            ) : address.trim() ? (
+              <div className="calc-note">Выберите адрес из подсказок, чтобы определить зону.</div>
+            ) : null}
+          </div>
           {!quote || filledCount === 0 ? (
             <div className="calc-hint">Выберите тип изделия и укажите размеры — стоимость посчитается сразу.</div>
           ) : (

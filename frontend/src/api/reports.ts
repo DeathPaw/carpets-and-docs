@@ -6,7 +6,8 @@ import client from './client'
  * Показатели и строки приходят одним ответом: любая сумма раскрывается в те же
  * записи, из которых она посчитана.
  */
-export type DateBasis = 'CREATED' | 'COMPLETED'
+/** ПР-038: + фактический день забора (PICKUP) и доставки (DELIVERY). */
+export type DateBasis = 'CREATED' | 'COMPLETED' | 'PICKUP' | 'DELIVERY'
 
 export interface ReportFilters {
   from?: string
@@ -31,6 +32,9 @@ export interface ReportWorkRow {
   client_kind: 'INDIVIDUAL' | 'LEGAL_ENTITY'
   created_on: string
   completed_on?: string
+  /** ПР-038: день выполненного забора / доставки (плановая дата не попадает). */
+  pickup_on?: string
+  delivery_on?: string
   status: string
   handover: 'DELIVERY' | 'SELF_PICKUP' | 'ONSITE'
   area: number

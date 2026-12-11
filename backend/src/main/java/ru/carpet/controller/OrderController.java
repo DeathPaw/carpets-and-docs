@@ -419,6 +419,12 @@ public class OrderController {
     // вручную её не редактируем (иначе путались модель и UX). Ручная цена остаётся
     // только на уровне услуги — /services/{serviceId}/price.
 
+    /** ПР-028: заказы для доски логистики с архивом выполненных этапов за [from, to]. */
+    @GetMapping("/logistics")
+    public List<Order> logistics(@RequestParam java.time.LocalDate from, @RequestParam java.time.LocalDate to) {
+        return service.findForLogistics(from, to);
+    }
+
     /** ПР-002: количество штук в позиции. body: {"quantity": 46}. */
     @PatchMapping("/{orderId}/items/{itemId}/quantity")
     public OrderItem setItemQuantity(@PathVariable Long orderId, @PathVariable Long itemId,

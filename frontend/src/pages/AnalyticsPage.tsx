@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { localIso } from '../utils/format'
 import { useNavigate } from 'react-router-dom'
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
@@ -55,7 +56,7 @@ export default function AnalyticsPage() {
   /** Установить пресет диапазона. Пустые даты = за всё время. */
   const setPreset = (preset: 'all' | 'current_month' | 'last_7' | 'last_30' | 'last_90') => {
     const today = new Date()
-    const fmt = (d: Date) => d.toISOString().slice(0, 10)
+    const fmt = localIso
     if (preset === 'all')           { setDateFrom(''); setDateTo(''); return }
     if (preset === 'current_month') {
       const first = new Date(today.getFullYear(), today.getMonth(), 1)
@@ -202,7 +203,7 @@ export default function AnalyticsPage() {
                     if (!from && !to) {
                       const today = new Date()
                       const first = new Date(today.getFullYear(), today.getMonth(), 1)
-                      const fmt = (d: Date) => d.toISOString().slice(0, 10)
+                      const fmt = localIso
                       from = fmt(first); to = fmt(today)
                     }
                     setEmployeeCard({ employeeId: emp.employee_id, name: emp.name })

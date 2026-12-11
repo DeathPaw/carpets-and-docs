@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { todayIso } from '../utils/format'
 import { useNavigate } from 'react-router-dom'
 import { getDashboard, getProblemOrders, type ProblemOrderCard, type ProblemOrdersResponse } from '../api/analytics'
 import {
@@ -32,7 +33,7 @@ const STATUS_WIDGETS: Widget[] = [
   // Плитка считает лидов, созданных СЕГОДНЯ, — ссылка тоже с фильтром по сегодня,
   // иначе в списке оказывались все лиды за всё время (0 на плитке → 6 в списке).
   { key: 'today_leads',        label: 'Новые лиды',
-    link: `/orders?statuses=LEAD&dateField=created_at&dateFrom=${new Date().toISOString().slice(0, 10)}&dateTo=${new Date().toISOString().slice(0, 10)}` },
+    link: `/orders?statuses=LEAD&dateField=created_at&dateFrom=${todayIso()}&dateTo=${todayIso()}` },
   { key: 'in_progress',        label: 'В работе',        link: '/orders?statuses=IN_PROGRESS,PARTIALLY_DONE' },
   { key: 'ready_for_delivery', label: 'Готовы к доставке', link: '/orders?statuses=DONE' },
   { key: 'total_active',       label: 'Активных всего',  link: `/orders?statuses=${ACTIVE_STATUSES}` },
@@ -300,7 +301,7 @@ export default function DashboardPage() {
             padding: '10px 12px',
           }}>
             {supplyUpcoming.slice(0, SUPPLY_ROWS).map(r => {
-              const overdue = r.needed_by != null && r.needed_by < new Date().toISOString().slice(0, 10)
+              const overdue = r.needed_by != null && r.needed_by < todayIso()
               return (
                 // Строка заявки оформлена как строка проблемного заказа выше:
                 // та же рамка, фон и подсветка при наведении — оба блока на

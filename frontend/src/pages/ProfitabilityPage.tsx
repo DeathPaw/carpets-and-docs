@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import FinanceByMonth from '../components/expenses/FinanceByMonth'
 import { useNavigate } from 'react-router-dom'
 import {
   getProfitByItemType, getProfitByClient, getProfitByEmployee,
@@ -7,7 +8,7 @@ import {
   type ProfitByEmployeeService, type ProfitByDistrict, type ProfitByOrder,
 } from '../api/analytics'
 
-type Tab = 'item-type' | 'client' | 'employee' | 'district' | 'order' | 'pnl'
+type Tab = 'item-type' | 'client' | 'employee' | 'district' | 'order' | 'pnl' | 'months'
 
 const TAB_LABELS: Record<Tab, string> = {
   'item-type': 'По типам позиций',
@@ -16,9 +17,11 @@ const TAB_LABELS: Record<Tab, string> = {
   'district': 'По районам',
   'order': 'По заказам',
   'pnl': 'P&L за месяц',
+  // ПР-034: несколько месяцев рядом — оборот, расходы, результат.
+  'months': 'По месяцам',
 }
 
-const TABS: Tab[] = ['item-type', 'client', 'employee', 'district', 'order', 'pnl']
+const TABS: Tab[] = ['item-type', 'client', 'employee', 'district', 'order', 'pnl', 'months']
 
 const fmt = (n: number | string | null | undefined) => {
   const v = Number(n ?? 0)
@@ -303,6 +306,7 @@ export default function ProfitabilityPage() {
           })()}
 
           {tab === 'pnl' && <PnlTab />}
+          {tab === 'months' && <FinanceByMonth />}
         </>
       )}
     </div>

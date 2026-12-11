@@ -60,10 +60,15 @@ export interface QuoteResult {
   /** Разница от округления итога вниз до сотни, ≤ 0. */
   rounding_amount: number
   total_amount: number
+  /** ПР-029: зона адреса; нет — адрес не указан или вне зон. */
+  zone?: { name: string; zone: string; one_way: number; full_cycle: number; exact_price: boolean } | null
   /** С какой суммы изделий забор и доставка бесплатны. */
   free_threshold?: number | null
   warnings: string[]
 }
 
-export const quoteOrder = (items: QuoteItemInput[], modifierIds: number[]) =>
-  client.post<QuoteResult>('/api/orders/quote', { items, modifier_ids: modifierIds }).then(r => r.data)
+/** ПР-029: coords — координаты адреса доставки; по ним считается зона, как в заказе. */
+export const quoteOrder = (items: QuoteItemInput[], modifierIds: number[], coords?: { lat: number; lon: number } | null) =>
+  client.post<QuoteResult>('/api/orders/quote', {
+    items, modifier_ids: modifierIds, lat: coords?.lat ?? null, lon: coords?.lon ?? null,
+  }).then(r => r.data)

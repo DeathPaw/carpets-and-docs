@@ -48,6 +48,12 @@ public class ClientController {
         return clientRepository.findAll();
     }
 
+    /** ПР-033: номер последнего (неотменённого) заказа каждого клиента — для сортировки списка. */
+    @GetMapping("/last-orders")
+    public Map<Long, Long> lastOrders() {
+        return clientRepository.lastOrderIds();
+    }
+
     @GetMapping("/search")
     public List<Client> search(@RequestParam String q) {
         return clientRepository.search(q);

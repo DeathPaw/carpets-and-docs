@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
+import { activeEntries } from '../utils/lookups'
 import { modifierText, isDiscount, isApplicableNow } from '../utils/modifiers'
 import { type CallLeg, legConfirmed, legConfirmedBy, lastCall, formatCall } from '../utils/callConfirm'
 import { useParams, useNavigate } from 'react-router-dom'
@@ -46,8 +47,6 @@ import {
   PAYMENT_LABELS,
   PRELIMINARY_PAYMENT_LABELS,
   REFUND_KIND_LABELS,
-  ORDER_REASON_LABELS,
-  CLIENT_SOURCE_LABELS,
   ALL_PRELIMINARY_PAYMENTS,
 } from '../constants/statuses'
 
@@ -691,7 +690,7 @@ function ServicesPanel({
 // ---- Item Row ----
 function ItemRow({
   item, index, orderId, employees, roles, onRefresh, isEditable, initialPhotos, isDefaultType,
-  freshlyAdded, onCancelItem, services, onQuickAssign, onQuickStatus,
+  freshlyAdded, onCancelItem, services, onQuickAssign, onQuickStatus, onPhotosChanged,
 }: {
   item: OrderItem
   index: number
@@ -701,6 +700,8 @@ function ItemRow({
   onRefresh: () => void
   isEditable: boolean
   initialPhotos?: ItemPhoto[]
+  /** ПР-021: сообщить родителю новые фото позиции — он их больше не перекачивает. */
+  onPhotosChanged?: (itemId: number, photos: ItemPhoto[]) => void
   isDefaultType: boolean
   freshlyAdded?: boolean
   /** V19: открыть модалку отмены позиции в родителе (используется единая CancelReasonModal). */
@@ -753,12 +754,23 @@ function ItemRow({
     getItemPhotos(orderId, item.id).then(setPhotos).catch(() => {})
   }, [orderId, item.id, initialPhotos])
 
-  const handlePhotoUpload = async (file: File) => {
+  /**
+   * ПР-024: несколько фото за раз, каждое сжимается перед отправкой. Ошибка
+   * одного файла не теряет остальные — в конце показываем, что не загрузилось.
+   */
+  const handlePhotoUpload = async (files: File[]) => {
     setUploadingPhoto(true)
+    const failed: string[] = []
     try {
-      await uploadItemPhoto(orderId, item.id, file)
-      const p = await getItemPhotos(orderId, item.id)
-      setPhotos(p)
+      for (const file of files) {
+        try { await uploadItemPhoto(orderId, item.id, file) }
+        catch { failed.push(file.name) }
+      }
+      const fresh = await getItemPhotos(orderId, item.id)
+      setPhotos(fresh)
+      onPhotosChanged?.(item.id, fresh)
+      if (failed.length > 0) showToast(`Не загрузились: ${failed.join(', ')}`, 'error')
+      else if (files.length > 1) showToast(`Загружено фото: ${files.length}`, 'success')
     } catch { showToast('Ошибка загрузки фото', 'error') }
     finally { setUploadingPhoto(false) }
   }
@@ -767,6 +779,7 @@ function ItemRow({
     try {
       await deleteItemPhoto(orderId, item.id, photoId)
       setPhotos(prev => prev.filter(p => p.id !== photoId))
+      onPhotosChanged?.(item.id, (initialPhotos ?? []).filter(p => p.id !== photoId))
     } catch { showToast('Ошибка удаления фото', 'error') }
   }
 
@@ -1151,10 +1164,11 @@ function ItemRow({
                       ref={el => { fileInputRef.current = el }}
                       type="file"
                       accept="image/*"
+                      multiple
                       style={{ display: 'none' }}
                       onChange={e => {
-                        const f = e.target.files?.[0]
-                        if (f) { void handlePhotoUpload(f) }
+                        const files = Array.from(e.target.files ?? [])
+                        if (files.length > 0) { void handlePhotoUpload(files) }
                         e.target.value = ''
                       }}
                     />
@@ -1394,6 +1408,9 @@ function QuickItemActionsModal({
 
 // ---- Main Page ----
 /** Типы служебных позиций, которые заказ добавляет сам (auto-add SKU). */
+/** Стабильный пустой список: новый [] на каждой перерисовке сбрасывал фото позиции. */
+const NO_PHOTOS: ItemPhoto[] = []
+
 const SERVICE_ITEM_TYPE_NAMES = new Set(['Приём', 'Доставка', 'Оформление'])
 
 export default function OrderDetailPage() {
@@ -1509,13 +1526,33 @@ export default function OrderDetailPage() {
     delivery_lon: null as number | null,
   })
 
+  /**
+   * ПР-021: фото заказа — отдельным запросом в фоне, один раз при открытии.
+   * Обычные обновления заказа (смена статуса, правка позиции) их не перекачивают:
+   * позиция сама обновляет свои фото после загрузки и удаления.
+   */
+  const loadPhotos = async () => {
+    try {
+      const allPhotos = await getAllOrderPhotos(orderId)
+      const grouped = new Map<number, ItemPhoto[]>()
+      allPhotos.forEach(p => {
+        const arr = grouped.get(p.order_item_id) || []
+        arr.push(p)
+        grouped.set(p.order_item_id, arr)
+      })
+      setPhotosByItemId(grouped)
+    } catch { /* фото не критичны для работы с заказом */ }
+  }
+  useEffect(() => { void loadPhotos() }, [orderId])
+
   const loadOrder = async () => {
     try {
-      const [o, its, hist, allPhotos, allSvc] = await Promise.all([
+      // ПР-021: фото не ждём — их грузит loadPhotos отдельно, карточка
+      // открывается сразу. Раньше заказ с 4+ фото открывался 20–30 секунд.
+      const [o, its, hist, allSvc] = await Promise.all([
         getOrder(orderId),
         getOrderItems(orderId),
         getOrderHistory(orderId),
-        getAllOrderPhotos(orderId).catch(() => [] as ItemPhoto[]),
         // Правка №5: услуги всех позиций одним запросом — нужны для быстрых
         // действий прямо в строке позиции (сколько услуг, назначен ли исполнитель).
         getAllOrderServices(orderId).catch(() => []),
@@ -1530,14 +1567,6 @@ export default function OrderDetailPage() {
         svcMap.set(s.order_item_id, arr)
       })
       setServicesByItem(svcMap)
-      // Раскладываем фото по позициям в Map<itemId, photos[]> — один проход вместо N fetch.
-      const grouped = new Map<number, ItemPhoto[]>()
-      allPhotos.forEach(p => {
-        const arr = grouped.get(p.order_item_id) || []
-        arr.push(p)
-        grouped.set(p.order_item_id, arr)
-      })
-      setPhotosByItemId(grouped)
       getOrderModifiers(orderId).then(setOrderModifiers).catch(() => {})
       // V44: что поправило производство — список короткий, тянем вместе с заказом,
       // чтобы блок обновлялся и после правок с телефона (страница живёт открытой).
@@ -1906,7 +1935,7 @@ export default function OrderDetailPage() {
 
   const saveDetails = async () => {
     // Валидация дат: забор не в прошлом, доставка >= забора.
-    const today = new Date().toISOString().slice(0, 10)
+    const today = todayIso()
     if (details.pickup_date && details.pickup_date < today) {
       showToast('Дата забора не может быть в прошлом', 'error')
       return
@@ -2377,7 +2406,7 @@ export default function OrderDetailPage() {
               }}
             >
               <option value="">— не указан —</option>
-              {Object.entries(ORDER_REASON_LABELS).map(([code, label]) => (
+              {activeEntries('ORDER_REASON', order.order_reason).map(([code, label]) => (
                 <option key={code} value={code}>{label}</option>
               ))}
             </select>
@@ -2428,7 +2457,7 @@ export default function OrderDetailPage() {
                 }}
               >
                 <option value="">— не указан —</option>
-                {Object.entries(CLIENT_SOURCE_LABELS).map(([code, label]) => (
+                {activeEntries('CLIENT_SOURCE', order.client_source).map(([code, label]) => (
                   <option key={code} value={code}>{label}</option>
                 ))}
               </select>
@@ -2936,7 +2965,8 @@ export default function OrderDetailPage() {
                     roles={roles}
                     onRefresh={loadOrder}
                     isEditable={isEditable}
-                    initialPhotos={photosByItemId.get(item.id) || []}
+                    initialPhotos={photosByItemId.get(item.id) ?? NO_PHOTOS}
+                    onPhotosChanged={(itemId, list) => setPhotosByItemId(prev => new Map(prev).set(itemId, list))}
                     // Служебные позиции (приём, доставка, оформление): цену показываем
                     // итоговую (после порога/зоны/промокода), количество не меняется.
                     isDefaultType={SERVICE_ITEM_TYPE_NAMES.has(item.item_type_name ?? '')}

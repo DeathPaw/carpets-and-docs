@@ -60,6 +60,24 @@ public class PayrollService {
     // ------------------------------------------------------------------
 
     @Transactional
+    /**
+     * ПР-026: начисления открытых месяцев периода пересчитываются сами перед
+     * показом отчёта, ведомости или расчётного листа — чтобы ФОТ по уже
+     * отмеченным сменам был виден сразу, без кнопки «Пересчитать». Закрытые
+     * месяцы и будущие не трогаем; предупреждения (нет нормы дней) не мешают показу.
+     */
+    public void refreshOpenMonths(LocalDate from, LocalDate to) {
+        YearMonth current = YearMonth.now();
+        YearMonth start = from == null ? current : YearMonth.from(from);
+        YearMonth end = to == null ? current : YearMonth.from(to);
+        if (end.isAfter(current)) end = current;
+        int guard = 0;
+        for (YearMonth ym = start; !ym.isAfter(end) && guard < 36; ym = ym.plusMonths(1), guard++) {
+            if (Boolean.TRUE.equals(repository.month(ym.toString()).get("closed"))) continue;
+            try { recalculateMonth(ym.toString()); } catch (BusinessRuleException ignored) { /* закрыт параллельно */ }
+        }
+    }
+
     public Map<String, Object> recalculateMonth(String yearMonth) {
         var month = repository.month(yearMonth);
         if (Boolean.TRUE.equals(month.get("closed"))) {
@@ -162,7 +180,7 @@ public class PayrollService {
                             points + " точ. × " + plain(rate) + " ₽");
                     alivePointDays.add(dayKey);
                 } else if ("DRIVER_SHIFT".equals(scheme.scheme())) {
-                    // Назначенные точки формируют одну смену за день, сколько бы их ни было.
+                    // Выполненные точки формируют одну смену за день, сколько бы их ни было.
                     repository.ensureShift(employeeId, date, "AUTO", "точки водителя", "system");
                     BigDecimal fix = scheme.shiftFix() == null ? ZERO : scheme.shiftFix();
                     int included = scheme.pointsIncluded() == null ? 0 : scheme.pointsIncluded();
@@ -178,6 +196,9 @@ public class PayrollService {
             }
         }
         repository.deleteOrphanAutoEntries(yearMonth, "POINTS_DAY", alivePointDays);
+        // ПР-022: смены водителя, у которых не осталось выполненных точек (перенос,
+        // отмена, раньше — плановые назначения), убираем. Ручные смены не трогаем.
+        repository.deleteDriverShiftsWithoutPoints(yearMonth);
         repository.deleteOrphanAutoEntries(yearMonth, "SHIFT_DAY", aliveShiftDays);
 
         // ---- оклад ----
@@ -291,8 +312,13 @@ public class PayrollService {
         Long driverId = driverRaw == null ? null : ((Number) driverRaw).longValue();
         boolean cancelled = "CANCELLED".equals(String.valueOf(order.get("status")));
 
-        syncLeg(orderId, "PICKUP", driverId, date(order.get("actual_pickup_date")), cancelled);
-        syncLeg(orderId, "DELIVERY", driverId, date(order.get("actual_delivery_date")), cancelled);
+        // ПР-022: назначение на день — это план. Точка (а с ней смена водителя)
+        // появляется только когда этап выполнен: забор — заказ ушёл дальше «К забору»
+        // или водитель отметил забор; доставка — заказ доставлен.
+        boolean pickupDone = Boolean.TRUE.equals(order.get("pickup_done"));
+        boolean deliveryDone = Boolean.TRUE.equals(order.get("delivery_done"));
+        syncLeg(orderId, "PICKUP", driverId, pickupDone ? date(order.get("actual_pickup_date")) : null, cancelled);
+        syncLeg(orderId, "DELIVERY", driverId, deliveryDone ? date(order.get("actual_delivery_date")) : null, cancelled);
     }
 
     private void syncLeg(Long orderId, String leg, Long driverId, LocalDate date, boolean cancelled) {
@@ -414,12 +440,31 @@ public class PayrollService {
         for (YearMonth ym = YearMonth.from(from); !ym.isAfter(YearMonth.from(to)); ym = ym.plusMonths(1)) {
             String key = ym.toString();
             BigDecimal monthTotal = ZERO;
+            // ПР-027: оклад начисляется одной строкой на последний день месяца за все
+            // смены месяца. В неполном периоде берём его долю по сменам периода —
+            // иначе лист за 1–15 число был без оклада, а за 16–30 — с окладом за месяц.
+            var monthShifts = repository.shifts(key, employeeId);
+            long periodShifts = monthShifts.stream().filter(sh -> inPeriod(sh.get("shift_date"), from, to)).count();
+            boolean wholeMonth = !from.isAfter(ym.atDay(1)) && !to.isBefore(ym.atEndOfMonth());
             for (var e : repository.entries(key, employeeId)) {
+                BigDecimal amount = new BigDecimal(String.valueOf(e.get("amount")));
+                if ("SALARY".equals(e.get("kind")) && "MONTH".equals(e.get("source_type")) && !wholeMonth) {
+                    if (monthShifts.isEmpty() || periodShifts == 0) continue;
+                    BigDecimal share = amount.multiply(BigDecimal.valueOf(periodShifts))
+                            .divide(BigDecimal.valueOf(monthShifts.size()), 2, RoundingMode.HALF_UP);
+                    Map<String, Object> part = new LinkedHashMap<>(e);
+                    part.put("amount", share);
+                    part.put("entry_date", to.isBefore(ym.atEndOfMonth()) ? to.toString() : ym.atEndOfMonth().toString());
+                    part.put("details", e.get("details") + " — за период: " + periodShifts + " из " + monthShifts.size() + " смен");
+                    entries.add(part);
+                    monthTotal = monthTotal.add(share);
+                    continue;
+                }
                 if (!inPeriod(e.get("entry_date"), from, to)) continue;
                 entries.add(e);
-                monthTotal = monthTotal.add(new BigDecimal(String.valueOf(e.get("amount"))));
+                monthTotal = monthTotal.add(amount);
             }
-            for (var sh : repository.shifts(key, employeeId)) {
+            for (var sh : monthShifts) {
                 if (inPeriod(sh.get("shift_date"), from, to)) shifts.add(sh);
             }
             for (var pt : repository.driverPoints(key, employeeId)) {

@@ -585,6 +585,45 @@ function ShiftsTab({ yearMonth, employees, sheet, onChanged, readOnly }: {
   const load = () => getShifts(yearMonth).then(setShifts).catch(() => setShifts([]))
   useEffect(() => { void load() }, [yearMonth])
 
+  // ПР-037: режим «Выработка» — у сдельщиков по дням точки водителей и м²
+  // стирщиков. Берётся из тех же данных, что и ведомость: точки водителей и
+  // сдельные строки начислений, без ручного ввода.
+  const [mode, setMode] = useState<'shifts' | 'output'>('shifts')
+  const [points, setPoints] = useState<DriverPoint[]>([])
+  const [entries, setEntries] = useState<PayrollEntry[]>([])
+  useEffect(() => {
+    if (mode !== 'output') return
+    getDriverPoints(yearMonth).then(setPoints).catch(() => setPoints([]))
+    getPayrollEntries(yearMonth).then(setEntries).catch(() => setEntries([]))
+  }, [mode, yearMonth])
+  const output = new Map<string, { value: number; notes: string[] }>()
+  const addOutput = (key: string, value: number, note: string) => {
+    const cur = output.get(key) ?? { value: 0, notes: [] }
+    cur.value += value
+    cur.notes.push(note)
+    output.set(key, cur)
+  }
+  if (mode === 'output') {
+    for (const pt of points) {
+      addOutput(`${pt.employee_id}_${pt.point_date.slice(0, 10)}`, 1,
+        `${pt.leg === 'PICKUP' ? 'забор' : 'доставка'}${pt.order_id ? ' #' + String(pt.order_id).padStart(5, '0') : ''}`)
+    }
+    for (const e of entries) {
+      if (e.kind !== 'PIECEWORK') continue
+      // Метры — как в колонке «Метры» ведомости: площадь из расшифровки строки.
+      const m = /([0-9]+(?:[.,][0-9]+)?) м²/.exec(e.details ?? '')
+      if (m) addOutput(`${e.employee_id}_${e.entry_date.slice(0, 10)}`, Number(m[1].replace(',', '.')), e.details ?? '')
+    }
+  }
+  const isDriver = (s: PaySchemeKind | null | undefined) => s === 'DRIVER_POINTS' || s === 'DRIVER_SHIFT'
+  const outputUnit = (empId: number) => {
+    const s = schemeOf.get(empId)
+    if (isDriver(s)) return 'точек'
+    if (s === 'PIECEWORK') return 'м²'
+    return points.some(p => p.employee_id === empId) ? 'точек' : 'м²'
+  }
+  const fmtOut = (v: number) => Number.isInteger(v) ? String(v) : v.toFixed(1).replace('.', ',')
+
   const [y, m] = yearMonth.split('-').map(Number)
   const daysInMonth = new Date(y, m, 0).getDate()
   const days = Array.from({ length: daysInMonth }, (_, i) => {
@@ -598,8 +637,11 @@ function ShiftsTab({ yearMonth, employees, sheet, onChanged, readOnly }: {
   const byKey = new Map(shifts.map(sh => [`${sh.employee_id}_${sh.shift_date.slice(0, 10)}`, sh]))
   // Сотрудники: активные плюс те, у кого в месяце есть смены (уволенный в середине месяца).
   const withShifts = new Set(shifts.map(sh => sh.employee_id))
+  const withOutput = new Set([...output.keys()].map(k => Number(k.split('_')[0])))
   const rows = employees
-    .filter(e => e.active || withShifts.has(e.id))
+    .filter(e => e.active || withShifts.has(e.id) || withOutput.has(e.id))
+    .filter(e => mode === 'shifts' || withOutput.has(e.id)
+      || schemeOf.get(e.id) === 'PIECEWORK' || isDriver(schemeOf.get(e.id)))
     .filter(e => !employeeFilter || String(e.id) === employeeFilter)
     .sort((a, b) => {
       const sa = isShiftScheme(schemeOf.get(a.id)) ? 0 : 1
@@ -608,7 +650,7 @@ function ShiftsTab({ yearMonth, employees, sheet, onChanged, readOnly }: {
     })
 
   const toggle = async (emp: Employee, iso: string) => {
-    if (busy || readOnly) return
+    if (busy || readOnly || mode === 'output') return
     const existing = byKey.get(`${emp.id}_${iso}`)
     const dateRu = new Date(iso).toLocaleDateString('ru')
     try {
@@ -639,6 +681,11 @@ function ShiftsTab({ yearMonth, employees, sheet, onChanged, readOnly }: {
     <div className="card">
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 10 }}>
         <h2 style={{ margin: 0, flex: '1 1 auto' }}>Табель за {yearMonth}</h2>
+        <div className="segmented">
+          <button className={mode === 'shifts' ? 'active' : undefined} onClick={() => setMode('shifts')}>Смены</button>
+          <button className={mode === 'output' ? 'active' : undefined} onClick={() => setMode('output')}
+                  title="Сдельщики: точки водителей и м² стирщиков по дням">Выработка</button>
+        </div>
         <div className="form-group" style={{ width: 240, marginBottom: 0 }}>
           <label>Сотрудник</label>
           <select value={employeeFilter} onChange={e => setEmployeeFilter(e.target.value)}>
@@ -649,25 +696,32 @@ function ShiftsTab({ yearMonth, employees, sheet, onChanged, readOnly }: {
           </select>
         </div>
       </div>
+      {mode === 'output' ? (
+        <div style={{ fontSize: 'var(--font-sm)', color: 'var(--c-text-secondary)', marginBottom: 8 }}>
+          Водителям — выполненные точки за день, сдельщикам — обработанные м² (как в колонке «Метры» ведомости).
+          Наведите на клетку — увидите, из чего сложилось число.
+        </div>
+      ) : (
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 'var(--font-sm)', color: 'var(--c-text-secondary)', marginBottom: 8 }}>
         <span><span style={legendBox('#d6eaf8')}>●</span> смена автоматически</span>
         <span><span style={legendBox('#d5f5e3')}>✓</span> смена вручную</span>
         <span><span style={legendBox('#fdecea')}>&nbsp;</span> будний день без смены (оклад / смены)</span>
         <span>{readOnly ? 'Только просмотр.' : 'Клик по клетке — поставить или убрать смену.'}</span>
       </div>
+      )}
       <div style={{ overflowX: 'auto' }}>
         <table style={{ borderCollapse: 'collapse', fontSize: 'var(--font-sm)' }}>
           <thead>
             <tr>
               <th style={{ position: 'sticky', left: 0, background: 'var(--c-surface, #fff)', minWidth: 180, textAlign: 'left' }}>Сотрудник</th>
               {days.map(d => (
-                <th key={d.iso} style={{ padding: '2px 0', width: 28, minWidth: 28, textAlign: 'center',
+                <th key={d.iso} style={{ padding: '2px 0', width: mode === 'output' ? 40 : 28, minWidth: mode === 'output' ? 40 : 28, textAlign: 'center',
                                          background: d.weekend ? '#f4f6f7' : undefined, fontWeight: d.iso === today ? 800 : 600 }}>
                   <div>{d.day}</div>
                   <div style={{ fontWeight: 400, color: 'var(--c-text-secondary)' }}>{d.weekday}</div>
                 </th>
               ))}
-              <th style={{ textAlign: 'center', minWidth: 56 }}>Смен</th>
+              <th style={{ textAlign: 'center', minWidth: 56 }}>{mode === 'output' ? 'Итого' : 'Смен'}</th>
             </tr>
           </thead>
           <tbody>
@@ -677,6 +731,30 @@ function ShiftsTab({ yearMonth, employees, sheet, onChanged, readOnly }: {
             {rows.map(emp => {
               const shiftBased = isShiftScheme(schemeOf.get(emp.id))
               let count = 0
+              if (mode === 'output') {
+                const unit = outputUnit(emp.id)
+                let total = 0
+                return (
+                  <tr key={emp.id}>
+                    <td style={{ position: 'sticky', left: 0, background: 'var(--c-surface, #fff)', whiteSpace: 'nowrap' }}>
+                      {emp.name}
+                      <div style={{ color: 'var(--c-text-secondary)' }}>{unit === 'точек' ? 'точки' : 'м²'}</div>
+                    </td>
+                    {days.map(d => {
+                      const o = output.get(`${emp.id}_${d.iso}`)
+                      if (o) total += o.value
+                      return (
+                        <td key={d.iso} title={o ? `${d.iso}:\n${o.notes.join('\n')}` : `${d.iso}: нет выработки`}
+                            style={{ textAlign: 'center', background: o ? '#e8f8f5' : d.weekend ? '#f4f6f7' : undefined,
+                                     border: '1px solid #eaecee', height: 34, padding: 0, fontWeight: o ? 600 : 400 }}>
+                          {o ? fmtOut(o.value) : ''}
+                        </td>
+                      )
+                    })}
+                    <td style={{ textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>{fmtOut(total)} {unit}</td>
+                  </tr>
+                )
+              }
               return (
                 <tr key={emp.id}>
                   <td style={{ position: 'sticky', left: 0, background: 'var(--c-surface, #fff)', whiteSpace: 'nowrap' }}>

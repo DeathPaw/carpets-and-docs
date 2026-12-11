@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { usePersistentState } from '../hooks/usePersistentState'
 import { modifierText, isDiscount } from '../utils/modifiers'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { getClients, createClient, updateClient, getClientOrders, searchClients, getClientModifiers, addClientModifier, removeClientModifier, getClientEvents, addClientEvent } from '../api/clients'
@@ -547,7 +548,27 @@ export default function ClientsPage() {
       .catch(() => setOrderLookupClientId(-1))
   }, [orderIdFilter])
 
-  const filtered = clients.filter(c => {
+  // ПР-033: сортировка по номеру последнего заказа (клик по заголовку); выбор запоминается.
+  const [lastOrders, setLastOrders] = useState<Record<string, number>>({})
+  useEffect(() => {
+    import('../api/client').then(m => m.default.get<Record<string, number>>('/api/clients/last-orders'))
+      .then(r => setLastOrders(r.data)).catch(() => setLastOrders({}))
+  }, [])
+  const [orderSort, setOrderSort] = usePersistentState<'' | 'asc' | 'desc'>('clients.orderSort', '')
+  const cycleOrderSort = () => setOrderSort(s => s === '' ? 'desc' : s === 'desc' ? 'asc' : '')
+  const lastOrderOf = (c: Client) => lastOrders[String(c.id)] ?? null
+  const orderSortMark = orderSort === 'desc' ? ' ↓' : orderSort === 'asc' ? ' ↑' : ''
+  const lastOrderTh = (
+    <th style={{ width: 120, cursor: 'pointer' }} onClick={cycleOrderSort}
+        title="Сортировка по номеру последнего заказа: ↓ → ↑ → без сортировки">
+      Последний заказ{orderSortMark}
+    </th>
+  )
+  const lastOrderTd = (c: Client) => (
+    <td>{lastOrderOf(c) ? String(lastOrderOf(c)).padStart(5, '0') : '—'}</td>
+  )
+
+  const filteredUnsorted = clients.filter(c => {
     if ((c.client_type || 'INDIVIDUAL') !== tab) return false
     if (districtFilter.length > 0 && !districtFilter.includes(c.district || '')) return false
     if (orderLookupClientId !== null) {
@@ -555,6 +576,14 @@ export default function ClientsPage() {
       if (c.id !== orderLookupClientId) return false
     }
     return true
+  })
+  // Клиенты без заказов — всегда в конце.
+  const filtered = orderSort === '' ? filteredUnsorted : [...filteredUnsorted].sort((a, b) => {
+    const x = lastOrderOf(a), y = lastOrderOf(b)
+    if (x == null && y == null) return 0
+    if (x == null) return 1
+    if (y == null) return -1
+    return orderSort === 'asc' ? x - y : y - x
   })
 
   const renderIndividualsTable = (list: Client[]) => (
@@ -568,12 +597,13 @@ export default function ClientsPage() {
           <th style={{ width: 170 }}>Телефон</th>
           <th style={{ width: 170 }}>Доп. телефон</th>
           <th>Адрес</th>
+          {lastOrderTh}
           {/* Район убрали — у юрлиц его и так нет, для физлиц он в адресе по сути дублируется. */}
         </tr>
       </thead>
       <tbody>
         {list.length === 0 ? (
-          <tr><td colSpan={5} className="empty">Клиенты не найдены</td></tr>
+          <tr><td colSpan={6} className="empty">Клиенты не найдены</td></tr>
         ) : list.map(c => (
           <tr key={c.id} onClick={() => setViewClient(c)} style={{ cursor: 'pointer' }}>
             <td>{c.id}</td>
@@ -584,6 +614,7 @@ export default function ClientsPage() {
             <td style={{ whiteSpace: 'nowrap' }}>{c.phone || '—'}</td>
             <td style={{ whiteSpace: 'nowrap' }}>{c.extra_phone || '—'}</td>
             <td>{c.address || '—'}</td>
+            {lastOrderTd(c)}
           </tr>
         ))}
       </tbody>
@@ -601,11 +632,12 @@ export default function ClientsPage() {
           <th style={{ width: 170 }}>Тел. контакта</th>
           <th style={{ width: 170 }}>Телефон</th>
           <th>Адрес</th>
+          {lastOrderTh}
         </tr>
       </thead>
       <tbody>
         {list.length === 0 ? (
-          <tr><td colSpan={7} className="empty">Клиенты не найдены</td></tr>
+          <tr><td colSpan={8} className="empty">Клиенты не найдены</td></tr>
         ) : list.map(c => (
           <tr key={c.id} onClick={() => setViewClient(c)} style={{ cursor: 'pointer' }}>
             <td>{c.id}</td>
@@ -618,6 +650,7 @@ export default function ClientsPage() {
             <td style={{ whiteSpace: 'nowrap' }}>{c.contact_person_phone || '—'}</td>
             <td style={{ whiteSpace: 'nowrap' }}>{c.phone || '—'}</td>
             <td>{c.address || '—'}</td>
+            {lastOrderTd(c)}
           </tr>
         ))}
       </tbody>

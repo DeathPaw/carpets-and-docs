@@ -11,6 +11,7 @@ import ru.carpet.service.PayrollService;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -173,6 +174,9 @@ public class PayrollController {
 
     @GetMapping("/sheet")
     public Map<String, Object> sheet(@RequestParam String yearMonth) {
+        // ПР-026: открытый месяц пересчитываем перед показом ведомости.
+        YearMonth ymSheet = YearMonth.parse(yearMonth);
+        service.refreshOpenMonths(ymSheet.atDay(1), ymSheet.atEndOfMonth());
         return service.sheet(yearMonth);
     }
 
@@ -181,6 +185,7 @@ public class PayrollController {
     public Map<String, Object> statement(@RequestParam Long employeeId,
                                          @RequestParam LocalDate from,
                                          @RequestParam LocalDate to) {
+        service.refreshOpenMonths(from, to);
         return service.statement(employeeId, from, to);
     }
 

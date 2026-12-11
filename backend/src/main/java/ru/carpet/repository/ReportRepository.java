@@ -70,6 +70,17 @@ public class ReportRepository {
                    COALESCE(o.contract_delivered_at::date, o.actual_delivery_date,
                             (SELECT MAX(i.completed_at)::date FROM order_items i
                               WHERE i.order_id = o.id)) AS completed_on,
+                   -- ПР-038: день забора/доставки — только у выполненного этапа. Дата в
+                   -- логистике до выполнения плановая, её за факт не выдаём.
+                   CASE WHEN o.status NOT IN ('LEAD', 'CREATED', 'FOR_PICKUP', 'CANCELLED')
+                          OR EXISTS (SELECT 1 FROM order_items i
+                                       JOIN order_item_services s ON s.order_item_id = i.id
+                                       JOIN skus sk ON sk.id = s.sku_id
+                                      WHERE i.order_id = o.id AND s.status = 'DONE'
+                                        AND sk.triggers_order_status = 'IN_PROGRESS')
+                        THEN o.actual_pickup_date END AS pickup_on,
+                   CASE WHEN o.status IN ('DELIVERED', 'PARTIALLY_DELIVERED', 'COMPLETED')
+                        THEN o.actual_delivery_date END AS delivery_on,
                    o.status::text AS status,
                    CASE WHEN EXISTS (
                        SELECT 1 FROM order_items i
@@ -93,6 +104,8 @@ public class ReportRepository {
                    COALESCE(cl.client_type, 'INDIVIDUAL'),
                    c.cleaning_date,
                    c.completed_at::date,
+                   NULL::date,
+                   NULL::date,
                    c.status,
                    'ONSITE',
                    COALESCE(c.area, 0),
@@ -105,6 +118,7 @@ public class ReportRepository {
         )
         SELECT kind, id, client_id, client_name, client_kind,
                created_on::text AS created_on, completed_on::text AS completed_on,
+               pickup_on::text AS pickup_on, delivery_on::text AS delivery_on,
                status, handover, area, amount,
                contract_id, contract_number, contract_kind, counted_in_contract
           FROM work
@@ -120,10 +134,16 @@ public class ReportRepository {
                 .addValue("statuses", f.statuses());
 
         StringBuilder sql = new StringBuilder(WORKS_SQL);
-        String dateColumn = "COMPLETED".equals(f.dateBasis()) ? "completed_on" : "created_on";
-        // По выполнению: незавершённая работа в отчёт не попадает вовсе — у неё
-        // нет даты по выбранному основанию.
-        if ("COMPLETED".equals(f.dateBasis())) sql.append(" AND completed_on IS NOT NULL ");
+        // ПР-038: кроме оформления и выполнения — фактический день забора или доставки.
+        String dateColumn = switch (f.dateBasis() == null ? "" : f.dateBasis()) {
+            case "COMPLETED" -> "completed_on";
+            case "PICKUP" -> "pickup_on";
+            case "DELIVERY" -> "delivery_on";
+            default -> "created_on";
+        };
+        // По выполнению, забору, доставке: работа без такой даты в отчёт не попадает —
+        // у неё нет даты по выбранному основанию.
+        if (!"created_on".equals(dateColumn)) sql.append(" AND ").append(dateColumn).append(" IS NOT NULL ");
         if (f.from() != null) sql.append(" AND ").append(dateColumn).append(" >= :from ");
         if (f.to() != null) sql.append(" AND ").append(dateColumn).append(" <= :to ");
         if (f.workKind() != null && !f.workKind().isBlank()) sql.append(" AND kind = :workKind ");
@@ -148,8 +168,8 @@ public class ReportRepository {
     public List<Map<String, Object>> costs(LocalDate from, LocalDate to) {
         return jdbc.queryForList("""
             SELECT e.id, e.kind, e.entry_date::text AS entry_date, e.title, e.amount,
-                   e.allocation, e.alloc_order_id, e.counterparty, c.name AS category_name
-              FROM cost_entries e
+                   e.allocation, e.alloc_order_id, e.counterparty, c.name AS category_name, e.source
+              FROM cost_entries_all e
               LEFT JOIN expense_categories c ON c.id = e.category_id
              WHERE (CAST(:from AS date) IS NULL OR e.entry_date >= :from)
                AND (CAST(:to AS date) IS NULL OR e.entry_date <= :to)

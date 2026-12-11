@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { activeEntries } from '../../utils/lookups'
 import { createOrder, updateOrderDetails } from '../../api/orders'
 import { searchClients, createClient, getClientModifiers } from '../../api/clients'
 import DistrictSelect from '../DistrictSelect'
@@ -9,7 +10,6 @@ import ClientFormFields, {
   type ClientFormState, emptyClientForm, validateClientForm,
 } from '../ClientFormFields'
 import type { Order, CreateOrderRequest, Client, PriceModifier } from '../../types'
-import { ORDER_REASON_LABELS } from '../../constants/statuses'
 
 /**
  * Модалка создания заказа. Раньше жила прямо в OrdersPage.tsx и занимала ~450 строк
@@ -614,7 +614,7 @@ export default function CreateOrderModal({ onClose, onCreated, quoteSummary }: {
                 type="date"
                 value={legacyCreatedAt}
                 onChange={e => setLegacyCreatedAt(e.target.value)}
-                max={new Date().toISOString().slice(0, 10)}
+                max={todayIso()}
               />
               <div style={{ fontSize: '0.75em', color: '#888', marginTop: 4 }}>
                 Если пусто — заказ создастся текущей датой.
@@ -638,7 +638,7 @@ export default function CreateOrderModal({ onClose, onCreated, quoteSummary }: {
           <label>Основной повод обращения</label>
           <select value={orderReason} onChange={e => setOrderReason(e.target.value)}>
             <option value="">— не указан —</option>
-            {Object.entries(ORDER_REASON_LABELS).map(([code, label]) => (
+            {activeEntries('ORDER_REASON').map(([code, label]) => (
               <option key={code} value={code}>{label}</option>
             ))}
           </select>

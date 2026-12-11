@@ -21,6 +21,23 @@ public class ExpenseController {
     private final NamedParameterJdbcTemplate jdbc;
     private final ru.carpet.service.AuditLogService auditLogService;
 
+    private ru.carpet.service.FinanceService financeService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setFinanceService(ru.carpet.service.FinanceService financeService) { this.financeService = financeService; }
+
+    /** ПР-034: оборот, расходы и финансовый результат по месяцам. from/to — YYYY-MM. */
+    @GetMapping("/summary")
+    public Map<String, Object> summary(@RequestParam String from, @RequestParam String to) {
+        return financeService.monthlySummary(java.time.YearMonth.parse(from), java.time.YearMonth.parse(to));
+    }
+
+    /** ПР-035: структура расходов по статьям за период. from/to — YYYY-MM. */
+    @GetMapping("/by-category")
+    public Map<String, Object> byCategory(@RequestParam String from, @RequestParam String to) {
+        return financeService.byCategory(java.time.YearMonth.parse(from), java.time.YearMonth.parse(to));
+    }
+
     public ExpenseController(NamedParameterJdbcTemplate jdbc, ru.carpet.service.AuditLogService auditLogService) {
         this.jdbc = jdbc;
         this.auditLogService = auditLogService;
@@ -69,12 +86,17 @@ public class ExpenseController {
             UPDATE expense_categories
                SET name = :n,
                    is_fixed = :f,
-                   default_amount = :d
+                   default_amount = :d,
+                   fixed_from = :ff,
+                   fixed_until = :fu
              WHERE id = :id
         """, new MapSqlParameterSource()
                 .addValue("n", body.get("name"))
                 .addValue("f", body.getOrDefault("is_fixed", false))
                 .addValue("d", body.get("default_amount"))
+                // ПР-036: срок действия регулярного расхода.
+                .addValue("ff", dateOrNull(body.get("fixed_from")))
+                .addValue("fu", dateOrNull(body.get("fixed_until")))
                 .addValue("id", id));
         auditLogService.log("EXPENSE", id, "UPDATE", "Изменена статья расходов «" + body.get("name") + "»");
         return jdbc.queryForMap("SELECT * FROM expense_categories WHERE id = :id", Map.of("id", id));
@@ -85,6 +107,8 @@ public class ExpenseController {
     @GetMapping
     public List<Map<String, Object>> listExpenses(@RequestParam(required = false) String yearMonth) {
         if (yearMonth != null) {
+            // ПР-036: регулярные статьи появляются в месяце сами.
+            financeService.ensureRecurring(java.time.YearMonth.parse(yearMonth));
             return jdbc.queryForList(
                     "SELECT me.*, ec.name AS category_name, ec.is_fixed " +
                     "FROM monthly_expenses me JOIN expense_categories ec ON ec.id = me.category_id " +
@@ -107,7 +131,7 @@ public class ExpenseController {
         jdbc.update("""
             INSERT INTO monthly_expenses (category_id, year_month, amount, comment)
             VALUES (:c, :ym, :a, :cm)
-            ON CONFLICT (category_id, year_month) DO UPDATE SET amount = :a, comment = :cm
+            ON CONFLICT (category_id, year_month) DO UPDATE SET amount = :a, comment = :cm, is_auto = FALSE
         """, Map.of("c", categoryId, "ym", yearMonth, "a", amount, "cm", comment != null ? comment : ""));
 
         Map<String, Object> saved = jdbc.queryForMap(
@@ -124,6 +148,7 @@ public class ExpenseController {
 
     @GetMapping("/pnl")
     public Map<String, Object> pnl(@RequestParam String yearMonth) {
+        financeService.ensureRecurring(java.time.YearMonth.parse(yearMonth));
         // Revenue = SUM(total_amount) for orders in this month
         BigDecimal revenue = jdbc.queryForObject(
                 "SELECT COALESCE(SUM(total_amount), 0) FROM orders " +
@@ -165,5 +190,9 @@ public class ExpenseController {
                 "expenses", expenses != null ? expenses : BigDecimal.ZERO,
                 "net_profit", netProfit
         );
+    }
+
+    private static java.time.LocalDate dateOrNull(Object v) {
+        return v == null || v.toString().isBlank() ? null : java.time.LocalDate.parse(v.toString().substring(0, 10));
     }
 }

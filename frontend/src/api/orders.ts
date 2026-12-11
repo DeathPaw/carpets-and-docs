@@ -1,4 +1,5 @@
 import client from './client'
+import { prepareImage } from '../utils/compressImage'
 import type {
   Order, OrderItem, OrderStatusHistory,
   CreateOrderRequest, AddOrderItemRequest, UpdateOrderItemDimensionsRequest,
@@ -181,6 +182,10 @@ export const payOrder = (id: number, data: PayOrderRequest) =>
 
 export const createWarrantyOrder = (id: number, data: { item_ids: number[]; warranty_comment: string }) =>
   client.post<Order>(`/api/orders/${id}/warranty`, data).then(r => r.data)
+
+/** ПР-028: заказы для доски логистики — активные и архив выполненных этапов за [from, to]. */
+export const getLogisticsOrders = (from: string, to: string) =>
+  client.get<Order[]>('/api/orders/logistics', { params: { from, to } }).then(r => r.data)
 
 /** ПР-002: количество штук в позиции. */
 export const setItemQuantity = (orderId: number, itemId: number, quantity: number) =>
@@ -395,22 +400,13 @@ export const getItemsFirstPhotos = (itemIds: number[]) => {
   return client.get<ItemPhoto[]>(`/api/items/photos?${sp.toString()}`).then(r => r.data)
 }
 
-export const uploadItemPhoto = (orderId: number, itemId: number, file: File) => {
-  return new Promise<void>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = async () => {
-      try {
-        const base64 = (reader.result as string).split(',')[1]
-        await client.post(`/api/orders/${orderId}/items/${itemId}/photos`, {
-          filename: file.name,
-          content_type: file.type,
-          data: base64,
-        })
-        resolve()
-      } catch (e) { reject(e) }
-    }
-    reader.onerror = reject
-    reader.readAsDataURL(file)
+/** ПР-024: фото уменьшается и пережимается на устройстве до отправки. */
+export const uploadItemPhoto = async (orderId: number, itemId: number, file: File) => {
+  const img = await prepareImage(file)
+  await client.post(`/api/orders/${orderId}/items/${itemId}/photos`, {
+    filename: img.filename,
+    content_type: img.contentType,
+    data: img.base64,
   })
 }
 

@@ -836,6 +836,8 @@ public class WorkerController {
                 Map.of("oid", orderId));
         auditLogService.logAs(workerLabel(employeeId), "ORDER", orderId, "LOGISTICS",
                 "Логистика, заказ " + orderNo(orderId) + ": водитель отметил забор");
+        // ПР-022: забор выполнен — теперь это точка водителя.
+        orderService.syncDriverPoints(orderId);
         return ResponseEntity.ok(Map.of("ok", true, "message", "Забор зафиксирован"));
     }
 
@@ -891,6 +893,8 @@ public class WorkerController {
         // Заказ → DELIVERED
         jdbc.update("UPDATE orders SET status = 'DELIVERED', version = version + 1, updated_at = NOW() WHERE id = :oid",
                 Map.of("oid", orderId));
+        // ПР-022: доставка выполнена — точка водителя за день доставки.
+        orderService.syncDriverPoints(orderId);
         auditLogService.logAs(workerLabel(employeeId), "ORDER", orderId, "LOGISTICS",
                 "Логистика, заказ " + orderNo(orderId) + ": водитель отметил доставку — статус «Доставлен»"
                 + (allReady ? "" : " (не все позиции были готовы)"));

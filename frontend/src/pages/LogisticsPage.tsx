@@ -1,8 +1,9 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react'
+import InvoicePreviewModal, { type InvoiceJob } from '../components/logistics/InvoicePreviewModal'
 import { type CallLeg, legConfirmed, legConfirmedBy, lastCall, formatCall, callFields } from '../utils/callConfirm'
 import { createPortal } from 'react-dom'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { getOrders, updateActualDates, setOrderDriver, setClientConfirmed } from '../api/orders'
+import { getLogisticsOrders, updateActualDates, setOrderDriver, setClientConfirmed } from '../api/orders'
 import { getDrivers } from '../api/references'
 import MapMarkers, { type MapPoint } from '../components/MapMarkers'
 import PrintMenuButton from '../components/PrintMenuButton'
@@ -23,7 +24,7 @@ import {
 } from '../api/deliverySlots'
 import { hashColor } from '../components/Tiles'
 import { useEscapeClose } from '../hooks/useEscapeClose'
-import { formatOrderNumber, todayIso } from '../utils/format'
+import { formatOrderNumber, todayIso, localIso, parseIsoLocal } from '../utils/format'
 import { PAYMENT_LABELS, PRELIMINARY_PAYMENT_LABELS } from '../constants/statuses'
 import { formatPhone } from '../components/PhoneInput'
 import { useAuth } from '../auth/AuthContext'
@@ -90,18 +91,18 @@ function slotDefsForDate(dateStr: string, slots: DeliverySlot[]): SlotDef[] {
 }
 
 function getMonday(dateStr: string): string {
-  const d = new Date(dateStr)
+  const d = parseIsoLocal(dateStr)
   const day = d.getDay()
   const diff = d.getDate() - day + (day === 0 ? -6 : 1)
   d.setDate(diff)
-  return d.toISOString().slice(0, 10)
+  return localIso(d)
 }
 
 function getWeekDays(mondayStr: string): string[] {
   const days: string[] = []
-  const d = new Date(mondayStr)
+  const d = parseIsoLocal(mondayStr)
   for (let i = 0; i < 7; i++) {
-    days.push(d.toISOString().slice(0, 10))
+    days.push(localIso(d))
     d.setDate(d.getDate() + 1)
   }
   return days
@@ -378,28 +379,30 @@ export default function LogisticsPage() {
 
   /** Полная перезагрузка списка заказов. Вынесена из useEffect — её дёргает
    *  модалка массового завершения развозки, чтобы обновить доску после оплат. */
+  // ПР-031: накладные из логистики с предпросмотром.
+  const [invoiceJobs, setInvoiceJobs] = useState<{ jobs: InvoiceJob[]; title: string } | null>(null)
+  const openInvoices = (cards: OrderCard[], title: string) => {
+    if (cards.length === 0) { showToast('На этот день таких заказов нет', 'warning'); return }
+    setInvoiceJobs({ jobs: cards.map(c => ({ order: c.order, mode: c.type === 'pickup' ? 'pickup' : 'delivery' })), title })
+  }
+
   const reload = useCallback(async () => {
     setLoading(true)
     try {
-      const results = await Promise.all([
-        getOrders('LEAD', 0, 200),
-        getOrders('CREATED', 0, 200),
-        getOrders('FOR_PICKUP', 0, 200),
-        getOrders('IN_PROGRESS', 0, 200),
-        getOrders('PARTIALLY_DONE', 0, 200),
-        getOrders('DONE', 0, 200),
-        // Завершённые развозки нужны для архива маршрутных листов: раньше заказ
-        // после «Доставлен» пропадал со своего дня, и посмотреть/перепечатать
-        // состав прошедшей развозки было невозможно.
-        getOrders('PARTIALLY_DELIVERED', 0, 200),
-        getOrders('DELIVERED', 0, 200),
-        getOrders('COMPLETED', 0, 200),
-      ])
-      const allFetched = results.flatMap(r => Array.isArray(r) ? r as unknown as Order[] : r.content)
-      setAllOrders(allFetched)
+      // ПР-028: активные заказы + архив выполненных заборов и доставок за окно
+      // дат вокруг просматриваемой недели и обзора (horizon недель назад).
+      // Раньше брали последние 200 заказов каждого статуса — и старые развозки
+      // пропадали из архива прошедших недель.
+      const thisMonday = getMonday(todayIso())
+      const shift = (iso: string, days: number) => {
+        const d = new Date(iso); d.setDate(d.getDate() + days); return d.toLocaleDateString('sv-SE')
+      }
+      const earliest = [weekStart, shift(thisMonday, -7 * (horizon + 1))].sort()[0]
+      const latest = [shift(weekStart, 6), shift(thisMonday, 13)].sort()[1]
+      setAllOrders(await getLogisticsOrders(earliest, latest))
     } catch { /* ignore */ }
     finally { setLoading(false) }
-  }, [])
+  }, [weekStart, horizon])
 
   useEffect(() => { void reload() }, [reload])
 
@@ -661,9 +664,9 @@ export default function LogisticsPage() {
     const result: { mondayStr: string, pickups: number, deliveries: number, sum: number }[] = []
     // 1 будущая + (horizon - 1) прошлых, считая текущую
     for (let i = -(horizon - 2); i <= 1; i++) {
-      const d = new Date(currentMonday)
+      const d = parseIsoLocal(currentMonday)
       d.setDate(d.getDate() + i * 7)
-      const monday = d.toISOString().slice(0, 10)
+      const monday = localIso(d)
       result.push({ mondayStr: monday, pickups: 0, deliveries: 0, sum: 0 })
     }
     // агрегируем allCards (без фильтров — в обзоре нужна общая картина)
@@ -809,6 +812,17 @@ export default function LogisticsPage() {
           <strong style={{ color: '#2c3e50', flexShrink: 0 }}>
             {formatOrderNumber(card.order.id, card.order.created_at)}
           </strong>
+          {/* ПР-031: накладная этого этапа без открытия карточки заказа. */}
+          <button
+            type="button"
+            title={isPickup ? 'Накладная на забор (предпросмотр)' : 'Накладная на отвоз (предпросмотр)'}
+            onClick={e => {
+              e.stopPropagation()
+              openInvoices([card], `${isPickup ? 'Накладная на забор' : 'Накладная на отвоз'} · ${formatOrderNumber(card.order.id, card.order.created_at)}`)
+            }}
+            onMouseDown={e => e.stopPropagation()}
+            style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, fontSize: 12, flexShrink: 0 }}
+          >🖨</button>
         </div>
         {/* Район — своей строкой (фидбэк 10.09). Он стоял в строке номера, но
             «00361 от 02.09.2026» занимает всю ширину колонки недели, и район
@@ -1413,6 +1427,10 @@ export default function LogisticsPage() {
     })
 
   return (
+    <>
+    {invoiceJobs && (
+      <InvoicePreviewModal jobs={invoiceJobs.jobs} title={invoiceJobs.title} onClose={() => setInvoiceJobs(null)} />
+    )}
     <div
       ref={pageRootRef}
       className={mapExpanded ? 'map-expanded-lock' : undefined}
@@ -1462,9 +1480,9 @@ export default function LogisticsPage() {
               const isThisWeek = w.mondayStr === todayMonday
               const total = w.pickups + w.deliveries
               const sundayDate = (() => {
-                const d = new Date(w.mondayStr)
+                const d = parseIsoLocal(w.mondayStr)
                 d.setDate(d.getDate() + 6)
-                return d.toISOString().slice(0, 10)
+                return localIso(d)
               })()
               // Для 12-недельного режима пилюли мельче — оптимизируем подписи.
               const compact = horizon === 12
@@ -1600,6 +1618,18 @@ export default function LogisticsPage() {
                   label: 'Маршрутный лист',
                   hint: `${formatDayHeader(routeDay)} · ${routeDriverName || 'все водители'}`,
                   onClick: () => withCompany(c => printRouteSheet(routeDay, routeCards, c, routeDriverName)),
+                },
+                {
+                  // ПР-031: все накладные дня одним документом, с предпросмотром.
+                  label: 'Накладные: заборы дня',
+                  hint: `${routeCards.filter(c => c.type === 'pickup').length} шт. · ${formatDayHeader(routeDay)}`,
+                  onClick: () => openInvoices(routeCards.filter(c => c.type === 'pickup'), `Накладные на забор · ${formatDayHeader(routeDay)}`),
+                  separated: true,
+                },
+                {
+                  label: 'Накладные: доставки дня',
+                  hint: `${routeCards.filter(c => c.type === 'delivery').length} шт. · ${formatDayHeader(routeDay)}`,
+                  onClick: () => openInvoices(routeCards.filter(c => c.type === 'delivery'), `Накладные на отвоз · ${formatDayHeader(routeDay)}`),
                 },
                 {
                   label: 'Пустая накладная на приём',
@@ -2303,5 +2333,6 @@ export default function LogisticsPage() {
         />
       )}
     </div>
+    </>
   )
 }

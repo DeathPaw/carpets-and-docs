@@ -3,8 +3,9 @@ import { useToast } from '../components/Toast'
 import client from '../api/client'
 import CostRegistry from '../components/expenses/CostRegistry'
 import CostPerMeterReport from '../components/expenses/CostPerMeterReport'
+import ExpenseStructure from '../components/expenses/ExpenseStructure'
 
-interface ExpenseCategory { id: number; name: string; is_fixed: boolean; default_amount: number | null; sort_order: number }
+interface ExpenseCategory { id: number; name: string; is_fixed: boolean; default_amount: number | null; sort_order: number; fixed_from?: string | null; fixed_until?: string | null }
 interface MonthlyExpense { id: number; category_id: number; category_name: string; year_month: string; amount: number; comment: string }
 
 export default function ExpensesPage() {
@@ -14,7 +15,7 @@ export default function ExpensesPage() {
   const [categories, setCategories] = useState<ExpenseCategory[]>([])
   const [expenses, setExpenses] = useState<MonthlyExpense[]>([])
   /** ТЗ v2: два новых реестра и отчёт себестоимости рядом со старым помесячным учётом. */
-  const [tab, setTab] = useState<'MONTHLY' | 'MATERIAL' | 'OTHER' | 'COST'>('MATERIAL')
+  const [tab, setTab] = useState<'MONTHLY' | 'MATERIAL' | 'OTHER' | 'COST' | 'STRUCTURE'>('MATERIAL')
   const [newCatName, setNewCatName] = useState('')
   const [newCatFixed, setNewCatFixed] = useState(false)
   const [newCatDefault, setNewCatDefault] = useState('')
@@ -49,15 +50,21 @@ export default function ExpensesPage() {
 
   // V14: переименовать категорию (предлагаем prompt — минимум UI). default_amount и is_fixed
   // сохраняем как было — переименование не должно их сбрасывать.
-  const renameCategory = async (cat: ExpenseCategory) => {
-    const newName = prompt('Новое название категории:', cat.name)?.trim()
-    if (!newName || newName === cat.name) return
+  // ПР-036: правка статьи — название и настройка регулярного расхода.
+  const [editCat, setEditCat] = useState<ExpenseCategory | null>(null)
+  const renameCategory = (cat: ExpenseCategory) => setEditCat({ ...cat })
+  const saveCategory = async () => {
+    if (!editCat || !editCat.name.trim()) return
     try {
-      await client.put(`/api/expenses/categories/${cat.id}`, {
-        name: newName, is_fixed: cat.is_fixed, default_amount: cat.default_amount,
+      await client.put(`/api/expenses/categories/${editCat.id}`, {
+        name: editCat.name.trim(), is_fixed: editCat.is_fixed,
+        default_amount: editCat.is_fixed ? editCat.default_amount : null,
+        fixed_from: editCat.is_fixed ? editCat.fixed_from || null : null,
+        fixed_until: editCat.is_fixed ? editCat.fixed_until || null : null,
       })
-      showToast('Категория переименована', 'success'); await load()
-    } catch { showToast('Ошибка переименования', 'error') }
+      setEditCat(null)
+      showToast('Статья сохранена', 'success'); await load()
+    } catch { showToast('Ошибка сохранения статьи', 'error') }
   }
 
   // V14: удалить категорию (вместе со всеми её месячными суммами).
@@ -84,6 +91,7 @@ export default function ExpensesPage() {
           ['MATERIAL', 'Материальные закупки'],
           ['OTHER', 'Прочие затраты'],
           ['COST', 'Себестоимость'],
+          ['STRUCTURE', 'Структура расходов'],
         ] as const).map(([key, label]) => (
           <button
             key={key}
@@ -96,6 +104,7 @@ export default function ExpensesPage() {
       {tab === 'MATERIAL' && <CostRegistry kind="MATERIAL" categories={categories} />}
       {tab === 'OTHER' && <CostRegistry kind="OTHER" categories={categories} />}
       {tab === 'COST' && <CostPerMeterReport />}
+      {tab === 'STRUCTURE' && <ExpenseStructure />}
 
       {tab === 'MONTHLY' && (
       <>
@@ -115,7 +124,14 @@ export default function ExpensesPage() {
               return (
                 <tr key={cat.id}>
                   <td>{cat.name}</td>
-                  <td>{cat.is_fixed ? 'Фикс.' : 'Динам.'}</td>
+                  <td>
+                    {cat.is_fixed ? 'Регулярный' : 'Разовый'}
+                    {cat.is_fixed && (cat.fixed_from || cat.fixed_until) && (
+                      <div style={{ fontSize: 'var(--font-sm)', color: '#888' }}>
+                        {cat.fixed_from ? `с ${cat.fixed_from.slice(0, 7)}` : ''} {cat.fixed_until ? `по ${cat.fixed_until.slice(0, 7)}` : ''}
+                      </div>
+                    )}
+                  </td>
                   <td>{cat.default_amount != null ? Number(cat.default_amount).toLocaleString('ru') + ' ₽' : '—'}</td>
                   <td>
                     <ExpenseInput
@@ -134,6 +150,41 @@ export default function ExpensesPage() {
           </tbody>
         </table>
       </div>
+
+      {/* ПР-036: регулярная статья сама попадает в каждый месяц срока действия;
+          сумму конкретного месяца (например, по счёту за свет) правят в таблице выше. */}
+      {editCat && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <h3>Статья «{editCat.name}»</h3>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input value={editCat.name} onChange={e => setEditCat({ ...editCat, name: e.target.value })} style={{ flex: '1 1 200px' }} />
+            <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+              <input type="checkbox" style={{ width: 'auto' }} checked={editCat.is_fixed} onChange={e => setEditCat({ ...editCat, is_fixed: e.target.checked })} />
+              Регулярный ежемесячный
+            </label>
+            {editCat.is_fixed && (
+              <>
+                <input type="number" value={editCat.default_amount ?? ''} placeholder="Сумма в месяц" style={{ width: 140 }}
+                       onChange={e => setEditCat({ ...editCat, default_amount: e.target.value ? Number(e.target.value) : null })} />
+                <label>с <input type="month" value={editCat.fixed_from?.slice(0, 7) ?? ''}
+                               onChange={e => setEditCat({ ...editCat, fixed_from: e.target.value ? `${e.target.value}-01` : null })} /></label>
+                <label>по <input type="month" value={editCat.fixed_until?.slice(0, 7) ?? ''}
+                                onChange={e => {
+                                  const v = e.target.value
+                                  if (!v) { setEditCat({ ...editCat, fixed_until: null }); return }
+                                  const [y, m] = v.split('-').map(Number)
+                                  setEditCat({ ...editCat, fixed_until: new Date(y, m, 0).toLocaleDateString('sv-SE') })
+                                }} /></label>
+              </>
+            )}
+            <button className="btn-primary" onClick={() => void saveCategory()}>Сохранить</button>
+            <button className="btn-secondary" onClick={() => setEditCat(null)}>Отмена</button>
+          </div>
+          <div style={{ fontSize: 'var(--font-sm)', color: '#888', marginTop: 6 }}>
+            Новая сумма действует на месяцы, которые ещё не появились. Чтобы приостановить — снимите флажок или укажите «по».
+          </div>
+        </div>
+      )}
 
       <div className="card">
         <h3>+ Новая категория</h3>

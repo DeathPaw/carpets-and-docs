@@ -42,3 +42,13 @@ export function extractApiError(e: unknown, fallback = 'Произошла ош�
 export function todayIso(): string {
   return new Date().toLocaleDateString('sv-SE')
 }
+
+/** Дата объекта Date в формате YYYY-MM-DD по местной зоне (см. todayIso). */
+export function localIso(d: Date): string {
+  return d.toLocaleDateString('sv-SE')
+}
+
+/** «YYYY-MM-DD» → Date на местную полночь. new Date('2026-12-07') — это полночь по UTC. */
+export function parseIsoLocal(s: string): Date {
+  return new Date(s.slice(0, 10) + 'T00:00:00')
+}

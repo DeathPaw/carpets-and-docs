@@ -71,6 +71,7 @@ public class CostEntryController {
 
     @PutMapping("/{id}")
     public CostEntry update(@PathVariable Long id, @Valid @RequestBody CostEntryRequest request) {
+        rejectSupplyRow(id);
         repository.findById(id).orElseThrow(() -> new EntityNotFoundException("Затрата не найдена: " + id));
         CostEntry entry = toEntry(request);
         repository.update(id, entry);
@@ -81,6 +82,7 @@ public class CostEntryController {
     /** Кнопка «Учёт в себестоимости» в строке реестра. */
     @PatchMapping("/{id}/allocation")
     public CostEntry setAllocation(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        rejectSupplyRow(id);
         CostEntry existing = repository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Затрата не найдена: " + id));
         String allocation = String.valueOf(body.getOrDefault("allocation", "")).trim();
@@ -100,6 +102,7 @@ public class CostEntryController {
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable Long id) {
+        rejectSupplyRow(id);
         CostEntry entry = repository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Затрата не найдена: " + id));
         repository.delete(id);
@@ -117,6 +120,7 @@ public class CostEntryController {
     @PostMapping("/{id}/files")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> addFile(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        rejectSupplyRow(id);
         repository.findById(id).orElseThrow(() -> new EntityNotFoundException("Затрата не найдена: " + id));
         String data = body.get("data");
         if (data == null || data.isBlank()) throw new BusinessRuleException("Пустой файл");
@@ -148,6 +152,7 @@ public class CostEntryController {
     @DeleteMapping("/{id}/files/{fileId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteFile(@PathVariable Long id, @PathVariable Long fileId) {
+        rejectSupplyRow(id);
         repository.deleteFile(id, fileId);
         auditLogService.log("COST_ENTRY", id, "UPDATE", "У затраты #" + id + " удалён документ");
     }
@@ -193,7 +198,7 @@ public class CostEntryController {
                 kind.equals("MATERIAL") ? trimToNull(r.unit()) : null,
                 r.amount(), trimToNull(r.counterparty()), trimToNull(r.comment()),
                 allocation, month, from, to, orderId,
-                null, null, null, 0);
+                null, null, null, 0, "ENTRY", null, null);
     }
 
     private void validateAllocation(String allocation, LocalDate month,
@@ -249,5 +254,16 @@ public class CostEntryController {
         // Из формы месяц приходит как «2026-09» — дополняем до полной даты.
         if (s.length() == 7) s = s + "-01";
         return LocalDate.parse(s);
+    }
+
+    /**
+     * V68 (ПР-040): строки с отрицательным id — полученные закупки из «Закупок».
+     * Их сумма, дата и количество правятся в самой заявке, а не в реестре затрат.
+     */
+    private static void rejectSupplyRow(Long id) {
+        if (id != null && id < 0) {
+            throw new ru.carpet.exception.BusinessRuleException(
+                    "Это полученная закупка — её сумма и дата правятся в разделе «Закупки».");
+        }
     }
 }

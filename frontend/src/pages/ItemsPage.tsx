@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { todayIso } from '../utils/format'
 import Pagination from '../components/Pagination'
 import { usePersistentState } from '../hooks/usePersistentState'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -95,7 +96,7 @@ export default function ItemsPage() {
       }
       const wb = XLSX.utils.book_new()
       XLSX.utils.book_append_sheet(wb, ws, 'Позиции')
-      XLSX.writeFile(wb, `items_${new Date().toISOString().slice(0, 10)}.xlsx`)
+      XLSX.writeFile(wb, `items_${todayIso()}.xlsx`)
     } catch {
       // Тихо: страница без тостов, а падать на экспорте смысла нет.
     } finally {

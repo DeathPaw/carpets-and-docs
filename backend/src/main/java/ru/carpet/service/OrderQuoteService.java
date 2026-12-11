@@ -46,6 +46,11 @@ public class OrderQuoteService {
     private final PriceModifierService modifierService;
     private final ItemTypeRepository itemTypeRepository;
 
+    private DeliveryZoneService deliveryZoneService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setDeliveryZoneService(DeliveryZoneService s) { this.deliveryZoneService = s; }
+
     public OrderQuoteService(SkuService skuService, PriceModifierService modifierService,
                              ItemTypeRepository itemTypeRepository) {
         this.skuService = skuService;
@@ -76,10 +81,19 @@ public class OrderQuoteService {
         BigDecimal freeThreshold = null;
         List<Sku> autoSkus = new ArrayList<>(skuService.findAutoAdd());
         autoSkus.sort(Comparator.comparing(Sku::id));
+        // ПР-029: адрес указан и попал в зону — приём и доставка по зоне, как в заказе.
+        DeliveryZoneService.ZoneInfo zone = deliveryZoneService == null || !deliveryZoneService.appliesTo(null)
+                ? null : deliveryZoneService.find(request.lat(), request.lon()).orElse(null);
         for (Sku sku : autoSkus) {
             BigDecimal full = nz(sku.price());
             boolean free = sku.freeThreshold() != null && goods.compareTo(sku.freeThreshold()) >= 0;
             BigDecimal price = free ? BigDecimal.ZERO : full;
+            boolean leg = "IN_PROGRESS".equals(sku.triggersOrderStatus()) || "DELIVERED".equals(sku.triggersOrderStatus());
+            if (zone != null && leg) {
+                full = zone.oneWay();
+                price = DeliveryZoneService.legPrice(zone, goods);
+                free = price.signum() == 0;
+            }
             if (sku.freeThreshold() != null) {
                 freeThreshold = freeThreshold == null ? sku.freeThreshold() : freeThreshold.max(sku.freeThreshold());
             }
@@ -110,7 +124,7 @@ public class OrderQuoteService {
         BigDecimal total = OrderService.roundDownToHundred(beforeRounding);
         return new QuoteResponse(items, logistics, modifiers,
                 goods.setScale(2, RoundingMode.HALF_UP), base.setScale(2, RoundingMode.HALF_UP),
-                modifiersSum, total.subtract(beforeRounding), total, freeThreshold, warnings);
+                modifiersSum, total.subtract(beforeRounding), total, zone != null ? null : freeThreshold, warnings, zone);
     }
 
     private QuoteResponse.ItemResult quoteItem(int position, QuoteRequest.Item in, List<Sku> catalog,

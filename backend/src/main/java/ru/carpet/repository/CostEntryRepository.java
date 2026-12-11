@@ -44,11 +44,13 @@ public class CostEntryRepository {
         c.title, c.quantity, c.unit, c.amount, c.counterparty, c.comment,
         c.allocation, c.alloc_month, c.alloc_from, c.alloc_to, c.alloc_order_id,
         c.created_by, c.created_at, c.updated_at,
-        (SELECT COUNT(*) FROM cost_entry_files f WHERE f.cost_entry_id = c.id) AS files_count
+        (SELECT COUNT(*) FROM cost_entry_files f WHERE f.cost_entry_id = c.id) AS files_count,
+        c.source, c.supply_request_id, c.possible_duplicate_supply_id
         """;
 
+    /** V68 (ПР-040): записи затрат вместе с полученными закупками — один источник для всех разделов. */
     private static final String FROM_JOINS = """
-         FROM cost_entries c
+         FROM cost_entries_all c
          LEFT JOIN expense_categories ec ON ec.id = c.category_id
         """;
 
@@ -72,7 +74,10 @@ public class CostEntryRepository {
             rs.getString("created_by"),
             rs.getTimestamp("created_at").toLocalDateTime(),
             rs.getTimestamp("updated_at").toLocalDateTime(),
-            rs.getInt("files_count"));
+            rs.getInt("files_count"),
+            rs.getString("source"),
+            rs.getObject("supply_request_id", Long.class),
+            rs.getObject("possible_duplicate_supply_id", Long.class));
 
     private static LocalDate date(java.sql.Date d) { return d == null ? null : d.toLocalDate(); }
 
@@ -184,7 +189,7 @@ public class CostEntryRepository {
     public Map<String, BigDecimal> monthlyAmounts() {
         var rows = jdbc.queryForList("""
             SELECT to_char(alloc_month, 'YYYY-MM') AS ym, SUM(amount) AS total
-              FROM cost_entries WHERE allocation = 'MONTH' AND alloc_month IS NOT NULL
+              FROM cost_entries_all WHERE allocation = 'MONTH' AND alloc_month IS NOT NULL
              GROUP BY 1
         """, Map.of());
         return toMap(rows);

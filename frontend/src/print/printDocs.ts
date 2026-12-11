@@ -198,8 +198,14 @@ export function buildInvoiceData(
     clientName: order.client_name,
     clientPhone: order.client_phone ? formatPhone(order.client_phone) : null,
     address: address ? address + (apartment ? `, кв. ${apartment}` : '') : null,
-    date: mode === 'pickup' ? order.pickup_date : order.delivery_date,
-    timeSlot: mode === 'pickup' ? order.pickup_time_slot : order.delivery_time_slot,
+    // ПР-041: день этапа, назначенный в логистике (actual_*), — его водитель и
+    // везёт; плановая дата из карточки — только если в логистике ещё не назначено.
+    date: mode === 'pickup'
+      ? (order.actual_pickup_date ?? order.pickup_date)
+      : (order.actual_delivery_date ?? order.delivery_date),
+    timeSlot: mode === 'pickup'
+      ? (order.actual_pickup_time_slot ?? order.pickup_time_slot)
+      : (order.actual_delivery_time_slot ?? order.delivery_time_slot),
     comment: order.comment,
     legacyId: order.legacy_id,
     isWarranty: order.is_warranty,
@@ -259,13 +265,21 @@ export function brandLineHtml(c: CompanySettings): string {
   return `${esc(c.brand_name)}${c.subtitle ? ` — ${esc(c.subtitle)}` : ''}${c.phones ? ` · тел. ${esc(c.phones)}` : ''}`
 }
 
-function docHead(kind: 'acceptance' | 'issue', orderNo: string | null, copyLabel: string): string {
+function docHead(kind: 'acceptance' | 'issue', d: InvoiceData | null, copyLabel: string): string {
   const name = kind === 'acceptance' ? 'Накладная на приём ковров' : 'Накладная на выдачу ковров'
+  const orderNo = d?.orderNo ?? null
   const no = orderNo
     ? `№ ${esc(orderNo)}`
     : `№ ${blank('30mm')} от «${blank('8mm')}» ${blank('30mm')} 20${blank('7mm')} г.`
+  // ПР-032: номер заказа крупно по центру — чтобы нужную накладную находили
+  // одним взглядом. ПР-041: рядом дата этапа из логистики, с явной подписью.
+  const bigNo = orderNo ? esc(orderNo.split(' ')[0]) : null
+  const dateLabel = kind === 'acceptance' ? 'Дата забора' : 'Дата доставки'
+  const date = d ? fmtDate(d.date) : null
   return `<div class="doc-head">
     <div><div class="doc-title">${name}</div><div class="doc-no">${no}</div></div>
+    ${bigNo ? `<div class="doc-big"><div class="doc-big-no">${bigNo}</div>
+      <div class="doc-big-date">${dateLabel}: <b>${date ? esc(date + (d?.timeSlot ? `, ${d.timeSlot}` : '')) : '____________'}</b></div></div>` : ''}
     <div class="copy-label">${esc(copyLabel)}</div>
   </div>`
 }
@@ -522,7 +536,7 @@ export function acceptanceHtml(c: CompanySettings, d: InvoiceData | null): strin
   const copy = (label: string, kind: CopyKind) => sheet([
     companyHeader(c),
     blocksHtml(c, 'acceptance', kind, 'AFTER_HEADER'),
-    docHead('acceptance', d?.orderNo ?? null, label),
+    docHead('acceptance', d, label),
     orderMeta(d, 'pickup'),
     acceptanceTable(d?.items ?? [], d ? 3 : 6),
     extraServicesBlock(),
@@ -563,7 +577,7 @@ export function issueHtml(c: CompanySettings, d: InvoiceData | null): string {
   const copy = (label: string, forOrganization: boolean) => sheet([
     companyHeader(c),
     blocksHtml(c, 'issue', forOrganization ? 'ORGANIZATION' : 'CLIENT', 'AFTER_HEADER'),
-    docHead('issue', d?.orderNo ?? null, label),
+    docHead('issue', d, label),
     orderMeta(d, 'delivery'),
     issueTable(d?.items ?? [], d ? 0 : 8),
     blocksHtml(c, 'issue', forOrganization ? 'ORGANIZATION' : 'CLIENT', 'AFTER_TABLE'),
@@ -611,6 +625,18 @@ export function openPrint(html: string): void {
   })
 }
 
+/**
+ * ПР-031: несколько накладных одним документом — для печати из логистики
+ * (одна или все накладные дня). Каждая накладная — те же два экземпляра.
+ */
+export function batchInvoicesHtml(c: CompanySettings, list: { mode: InvoiceMode; data: InvoiceData }[]): string {
+  const bodies = list.map(({ mode, data }) => {
+    const html = mode === 'pickup' ? acceptanceHtml(c, data) : issueHtml(c, data)
+    return html.slice(html.indexOf('<body>') + 6, html.lastIndexOf('</body>'))
+  })
+  return documentHtml(list.length === 1 ? `Накладная ${list[0].data.orderNo}` : `Накладные: ${list.length} шт.`, bodies)
+}
+
 export const printAcceptance = (c: CompanySettings, d: InvoiceData | null) => openPrint(acceptanceHtml(c, d))
 export const printIssue = (c: CompanySettings, d: InvoiceData | null) => openPrint(issueHtml(c, d))
 
@@ -640,6 +666,9 @@ body { font-family: Arial, 'Helvetica Neue', Helvetica, sans-serif; font-size: 1
 .doc-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin: 8px 0 6px; }
 .doc-title { font-size: 20px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px; }
 .doc-no { font-size: 15px; font-weight: 700; margin-top: 2px; }
+.doc-big { flex: 1; text-align: center; }
+.doc-big-no { font-size: 44px; font-weight: 900; line-height: 1; letter-spacing: 1px; }
+.doc-big-date { font-size: 14px; margin-top: 3px; }
 .copy-label { font-size: 12px; font-weight: 700; border: 1.5px solid #111; border-radius: 4px; padding: 3px 9px; white-space: nowrap; }
 
 .blank { display: inline-block; border-bottom: 1px solid #111; height: 1.1em; vertical-align: bottom; }
