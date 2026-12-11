@@ -110,7 +110,9 @@ schtasks /Delete /TN "CarpetOrdersAutoUpdate" /F >nul 2>&1
 schtasks /Create /SC MINUTE /MO 5 /TN "CarpetOrdersAutoUpdate" /TR "\"%ROOT%\deploy\update.bat\"" /RL HIGHEST /RU SYSTEM /F >nul || goto :err
 
 REM Дополнительно: убрать ограничения по питанию через PowerShell (schtasks /Create не умеет это напрямую)
-powershell -NoProfile -Command "$t=Get-ScheduledTask -TaskName 'CarpetOrdersAutoUpdate'; $t.Settings.DisallowStartIfOnBatteries=$false; $t.Settings.StopIfGoingOnBatteries=$false; $t.Settings.ExecutionTimeLimit='PT0S'; Set-ScheduledTask -InputObject $t" >nul 2>&1
+REM Лимит 40 минут: без него повисший запуск (git или pg_dump ждут ввода) выполнялся
+REM вечно, а планировщик не запускает новый экземпляр, пока идёт прежний.
+powershell -NoProfile -Command "$t=Get-ScheduledTask -TaskName 'CarpetOrdersAutoUpdate'; $t.Settings.DisallowStartIfOnBatteries=$false; $t.Settings.StopIfGoingOnBatteries=$false; $t.Settings.ExecutionTimeLimit='PT40M'; Set-ScheduledTask -InputObject $t" >nul 2>&1
 
 echo Task registered (SYSTEM user, no battery limits, no logon required).
 

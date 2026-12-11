@@ -44,6 +44,11 @@ if errorlevel 1 (
     echo Added safe.directory for %ROOT% >> "%LOG%"
 )
 
+REM Под SYSTEM git не должен ничего спрашивать: окно ввода логина или пароля
+REM никто не увидит, задача повиснет, и планировщик перестанет запускать новые
+REM (предыдущий экземпляр «ещё выполняется») — в логе тишина.
+set GIT_TERMINAL_PROMPT=0
+set GCM_INTERACTIVE=never
 for /f %%i in ('git rev-parse HEAD 2^>nul') do set OLD_HASH=%%i
 git fetch --quiet >> "%LOG%" 2>&1
 git reset --hard origin/main --quiet >> "%LOG%" 2>&1
@@ -120,7 +125,9 @@ if "%PGUSER%"==""     set PGUSER=postgres
 if "%PGPASSWORD%"=="" set PGPASSWORD=postgres
 if "%PGHOST%"==""     set PGHOST=localhost
 if "%PGDATABASE%"=="" set PGDATABASE=carpet_db
-pg_dump -U %PGUSER% -h %PGHOST% -Fc -f "%ROOT%\deploy\backups\pre-update.dump" %PGDATABASE% >> "%LOG%" 2>&1
+REM -w: не спрашивать пароль; --lock-wait-timeout: если таблицу держит чужая
+REM блокировка, не ждать вечно (23.11 pg_dump повис и задача встала).
+pg_dump -w --lock-wait-timeout=120s -U %PGUSER% -h %PGHOST% -Fc -f "%ROOT%\deploy\backups\pre-update.dump" %PGDATABASE% >> "%LOG%" 2>&1
 if errorlevel 1 (
     echo Pre-update backup FAILED — aborting update for safety >> "%LOG%"
     goto :keep_running
